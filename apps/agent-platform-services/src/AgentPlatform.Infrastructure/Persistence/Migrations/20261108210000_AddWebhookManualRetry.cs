@@ -17,9 +17,12 @@ public partial class AddWebhookManualRetry : Migration
             table: "webhook_deliveries",
             type: "integer",
             nullable: false,
-            defaultValue: 0);
+            defaultValue: 0
+        );
 
-        migrationBuilder.Sql("UPDATE webhook_deliveries SET retry_attempt_count = attempt_count WHERE status = 'Pending'");
+        migrationBuilder.Sql(
+            "UPDATE webhook_deliveries SET retry_attempt_count = attempt_count WHERE status = 'Pending'"
+        );
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) =>

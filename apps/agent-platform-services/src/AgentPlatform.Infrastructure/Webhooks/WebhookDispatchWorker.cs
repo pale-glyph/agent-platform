@@ -8,7 +8,13 @@ using Microsoft.Extensions.Logging;
 
 namespace AgentPlatform.Infrastructure.Webhooks;
 
-public sealed class WebhookDispatchWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory clients, IOutboundUrlPolicy outboundUrls, TimeProvider clock, ILogger<WebhookDispatchWorker> logger) : BackgroundService
+public sealed class WebhookDispatchWorker(
+    IServiceScopeFactory scopeFactory,
+    IHttpClientFactory clients,
+    IOutboundUrlPolicy outboundUrls,
+    TimeProvider clock,
+    ILogger<WebhookDispatchWorker> logger
+) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -40,7 +46,11 @@ public sealed class WebhookDispatchWorker(IServiceScopeFactory scopeFactory, IHt
         }
     }
 
-    private async Task DispatchAsync(WebhookDelivery delivery, IWebhookDeliveryStore store, CancellationToken ct)
+    private async Task DispatchAsync(
+        WebhookDelivery delivery,
+        IWebhookDeliveryStore store,
+        CancellationToken ct
+    )
     {
         try
         {
@@ -48,8 +58,18 @@ public sealed class WebhookDispatchWorker(IServiceScopeFactory scopeFactory, IHt
         }
         catch (OutboundUrlPolicyException exception)
         {
-            await store.MarkFailedAsync(delivery, clock.GetUtcNow(), exception.Message, null, false, ct);
-            logger.LogWarning("Webhook delivery {DeliveryId} was blocked by the outbound URL policy.", delivery.Id);
+            await store.MarkFailedAsync(
+                delivery,
+                clock.GetUtcNow(),
+                exception.Message,
+                null,
+                false,
+                ct
+            );
+            logger.LogWarning(
+                "Webhook delivery {DeliveryId} was blocked by the outbound URL policy.",
+                delivery.Id
+            );
             return;
         }
 
@@ -57,34 +77,82 @@ public sealed class WebhookDispatchWorker(IServiceScopeFactory scopeFactory, IHt
         {
             Content = new StringContent(delivery.Payload, Encoding.UTF8, "application/json"),
         };
-        request.Headers.TryAddWithoutValidation("X-Agent-Platform-Event-Id", delivery.EventId.ToString());
+        request.Headers.TryAddWithoutValidation(
+            "X-Agent-Platform-Event-Id",
+            delivery.EventId.ToString()
+        );
         request.Headers.TryAddWithoutValidation("X-Agent-Platform-Event-Type", delivery.EventType);
-        var signature = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(delivery.SigningSecret), Encoding.UTF8.GetBytes(delivery.Payload))).ToLowerInvariant();
-        request.Headers.TryAddWithoutValidation("X-Agent-Platform-Signature", $"sha256={signature}");
+        var signature = Convert
+            .ToHexString(
+                HMACSHA256.HashData(
+                    Encoding.UTF8.GetBytes(delivery.SigningSecret),
+                    Encoding.UTF8.GetBytes(delivery.Payload)
+                )
+            )
+            .ToLowerInvariant();
+        request.Headers.TryAddWithoutValidation(
+            "X-Agent-Platform-Signature",
+            $"sha256={signature}"
+        );
 
         try
         {
-            using var response = await clients.CreateClient("webhooks").SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await clients
+                .CreateClient("webhooks")
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             var now = clock.GetUtcNow();
             if (response.IsSuccessStatusCode)
             {
                 await store.MarkSucceededAsync(delivery, now, (int)response.StatusCode, ct);
-                logger.LogInformation("Webhook delivery {DeliveryId} completed with status {StatusCode}.", delivery.Id, (int)response.StatusCode);
+                logger.LogInformation(
+                    "Webhook delivery {DeliveryId} completed with status {StatusCode}.",
+                    delivery.Id,
+                    (int)response.StatusCode
+                );
                 return;
             }
 
-            var retryable = (int)response.StatusCode >= 500 || response.StatusCode is System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests;
-            await store.MarkFailedAsync(delivery, now, $"Receiver returned HTTP {(int)response.StatusCode}.", (int)response.StatusCode, retryable, ct);
-            logger.LogWarning("Webhook delivery {DeliveryId} returned status {StatusCode}; retryable: {Retryable}.", delivery.Id, (int)response.StatusCode, retryable);
+            var retryable =
+                (int)response.StatusCode >= 500
+                || response.StatusCode
+                    is System.Net.HttpStatusCode.RequestTimeout
+                        or System.Net.HttpStatusCode.TooManyRequests;
+            await store.MarkFailedAsync(
+                delivery,
+                now,
+                $"Receiver returned HTTP {(int)response.StatusCode}.",
+                (int)response.StatusCode,
+                retryable,
+                ct
+            );
+            logger.LogWarning(
+                "Webhook delivery {DeliveryId} returned status {StatusCode}; retryable: {Retryable}.",
+                delivery.Id,
+                (int)response.StatusCode,
+                retryable
+            );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        catch (Exception exception)
+            when (exception is HttpRequestException or TaskCanceledException)
         {
-            await store.MarkFailedAsync(delivery, clock.GetUtcNow(), exception is TaskCanceledException ? "Webhook request timed out." : "Webhook request failed.", null, true, ct);
-            logger.LogWarning("Webhook delivery {DeliveryId} failed; it will be retried.", delivery.Id);
+            await store.MarkFailedAsync(
+                delivery,
+                clock.GetUtcNow(),
+                exception is TaskCanceledException
+                    ? "Webhook request timed out."
+                    : "Webhook request failed.",
+                null,
+                true,
+                ct
+            );
+            logger.LogWarning(
+                "Webhook delivery {DeliveryId} failed; it will be retried.",
+                delivery.Id
+            );
         }
     }
 }

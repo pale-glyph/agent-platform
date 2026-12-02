@@ -20,8 +20,13 @@ public sealed class AgentMcpToolGrant
     private static string NormalizeToolName(string value)
     {
         var normalized = value?.Trim();
-        if (string.IsNullOrWhiteSpace(normalized)) throw new ArgumentException("MCP tool name is required.", nameof(value));
-        if (normalized.Length > MaximumToolNameLength) throw new ArgumentException($"MCP tool name must be {MaximumToolNameLength} characters or fewer.", nameof(value));
+        if (string.IsNullOrWhiteSpace(normalized))
+            throw new ArgumentException("MCP tool name is required.", nameof(value));
+        if (normalized.Length > MaximumToolNameLength)
+            throw new ArgumentException(
+                $"MCP tool name must be {MaximumToolNameLength} characters or fewer.",
+                nameof(value)
+            );
         return normalized;
     }
 }

@@ -18,20 +18,53 @@ public partial class CreateAgentApiKeys : Migration
             {
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 agent_id = table.Column<Guid>(type: "uuid", nullable: false),
-                name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
-                key_hash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                key_prefix = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
-                created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                name = table.Column<string>(
+                    type: "character varying(200)",
+                    maxLength: 200,
+                    nullable: false
+                ),
+                key_hash = table.Column<string>(
+                    type: "character varying(64)",
+                    maxLength: 64,
+                    nullable: false
+                ),
+                key_prefix = table.Column<string>(
+                    type: "character varying(16)",
+                    maxLength: 16,
+                    nullable: false
+                ),
+                created_at = table.Column<DateTimeOffset>(
+                    type: "timestamp with time zone",
+                    nullable: false
+                ),
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_agent_api_keys", item => item.id);
-                table.ForeignKey("FK_agent_api_keys_agents_agent_id", item => item.agent_id, principalTable: "agents", principalColumn: "id", onDelete: ReferentialAction.Cascade);
-            });
+                table.ForeignKey(
+                    "FK_agent_api_keys_agents_agent_id",
+                    item => item.agent_id,
+                    principalTable: "agents",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade
+                );
+            }
+        );
 
-        migrationBuilder.CreateIndex(name: "IX_agent_api_keys_key_hash", table: "agent_api_keys", column: "key_hash", unique: true);
-        migrationBuilder.CreateIndex(name: "IX_agent_api_keys_agent_id_name", table: "agent_api_keys", columns: new[] { "agent_id", "name" }, unique: true);
+        migrationBuilder.CreateIndex(
+            name: "IX_agent_api_keys_key_hash",
+            table: "agent_api_keys",
+            column: "key_hash",
+            unique: true
+        );
+        migrationBuilder.CreateIndex(
+            name: "IX_agent_api_keys_agent_id_name",
+            table: "agent_api_keys",
+            columns: new[] { "agent_id", "name" },
+            unique: true
+        );
     }
 
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "agent_api_keys");
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.DropTable(name: "agent_api_keys");
 }

@@ -21,16 +21,20 @@ public sealed class AgentThread
     public DateTimeOffset CreatedAt { get; }
 
     public long AllocateSequenceNumber() => NextSequenceNumber++;
+
     public void Start() => Status = AgentThreadStatus.Running;
+
     public void Complete()
     {
-        if (Status != AgentThreadStatus.Running) throw new InvalidOperationException("Only a running thread can complete.");
+        if (Status != AgentThreadStatus.Running)
+            throw new InvalidOperationException("Only a running thread can complete.");
         Status = AgentThreadStatus.Completed;
     }
 
     public bool Resume()
     {
-        if (Status != AgentThreadStatus.Completed) return false;
+        if (Status != AgentThreadStatus.Completed)
+            return false;
         Status = AgentThreadStatus.Running;
         CancellationRequestedAt = null;
         return true;
@@ -38,24 +42,30 @@ public sealed class AgentThread
 
     public void Fail()
     {
-        if (Status == AgentThreadStatus.Completed) throw new InvalidOperationException("A completed thread cannot fail.");
+        if (Status == AgentThreadStatus.Completed)
+            throw new InvalidOperationException("A completed thread cannot fail.");
         Status = AgentThreadStatus.Failed;
     }
 
     public void QueueMessage(Guid messageId)
     {
-        if (PendingQueuedMessageId is not null) throw new InvalidOperationException("A queued message is already pending for this thread.");
+        if (PendingQueuedMessageId is not null)
+            throw new InvalidOperationException(
+                "A queued message is already pending for this thread."
+            );
         PendingQueuedMessageId = messageId;
     }
 
     public void MarkQueuedMessageDelivered(Guid messageId)
     {
-        if (PendingQueuedMessageId == messageId) PendingQueuedMessageId = null;
+        if (PendingQueuedMessageId == messageId)
+            PendingQueuedMessageId = null;
     }
 
     public bool RequestCancellation(DateTimeOffset requestedAt)
     {
-        if (Status != AgentThreadStatus.Running || CancellationRequestedAt is not null) return false;
+        if (Status != AgentThreadStatus.Running || CancellationRequestedAt is not null)
+            return false;
         CancellationRequestedAt = requestedAt;
         return true;
     }

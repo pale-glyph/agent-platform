@@ -7,9 +7,7 @@ public enum OutboundUrlPurpose
     Webhook,
 }
 
-public sealed class OutboundUrlPolicyException(string message) : ArgumentException(message)
-{
-}
+public sealed class OutboundUrlPolicyException(string message) : ArgumentException(message) { }
 
 /// <summary>Validates destinations before configuration is persisted and immediately before an outbound request.</summary>
 public interface IOutboundUrlPolicy

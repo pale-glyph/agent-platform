@@ -30,7 +30,10 @@ public sealed class Project
 
         if (normalizedName.Length > MaximumNameLength)
         {
-            throw new ArgumentException($"Project name must be {MaximumNameLength} characters or fewer.", nameof(name));
+            throw new ArgumentException(
+                $"Project name must be {MaximumNameLength} characters or fewer.",
+                nameof(name)
+            );
         }
 
         return normalizedName;

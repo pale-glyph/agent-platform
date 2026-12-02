@@ -14,7 +14,14 @@ public static class WebhookEventTypes
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        ProjectUpdated, AgentCreated, AgentUpdated, AgentDeleted, AgentMessage, AgentToolCall,
-        McpServerCreated, McpServerUpdated, McpServerDeleted,
+        ProjectUpdated,
+        AgentCreated,
+        AgentUpdated,
+        AgentDeleted,
+        AgentMessage,
+        AgentToolCall,
+        McpServerCreated,
+        McpServerUpdated,
+        McpServerDeleted,
     };
 }
