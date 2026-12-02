@@ -125,9 +125,9 @@ The application-facing thread API, exposed locally at `http://localhost:8081`, r
 ## Kubernetes Project resource
 
 The initial namespaced `Project` custom resource definition is in
-`k8s/crds/project-crd.yaml`, with an example in `k8s/project-example.yaml`. Install
+`k8s/crds/project-crd.yaml`, with an example in `k8s/crds/examples/project-example.yaml`. Install
 the definition with `kubectl apply -f k8s/crds/project-crd.yaml`, then create the
-example with `kubectl apply -f k8s/project-example.yaml`. Set the example's
+example with `kubectl apply -f k8s/crds/examples/project-example.yaml`. Set the example's
 namespace to the intended namespace before applying it.
 
 Projects use the `paleglyph.com/v1alpha1` API group. If the earlier
@@ -145,13 +145,25 @@ platform API or PostgreSQL; PostgreSQL remains authoritative for platform projec
 The optional `spec.agentNamespaces` array describes agent namespaces by their
 Kubernetes namespace name. Each entry requires `resourceLimits.cpu` and
 `resourceLimits.memory` as strings using Kubernetes quantity notation, such
-as `"2"` and `4Gi`. Namespace names must be unique within a Project. These
-controller creates a project namespace named `<metadata.name>` and an agent
-namespace named `<metadata.name>--<agent namespace name>` for each entry. Both
-generated names must be valid DNS labels of at most 63 characters. It applies
-a ResourceQuota for `limits.cpu` and `limits.memory` in each agent namespace;
+as `"2"` and `4Gi`. The controller creates a project namespace named
+`<metadata.name>`, an agent namespace named `<metadata.name>--<agent namespace name>`,
+and a partner namespace named `<metadata.name>--<agent namespace name>--services`
+for each entry. All generated names must be unique valid DNS labels of at most
+63 characters. It applies a ResourceQuota for `limits.cpu` and `limits.memory` in each agent namespace;
 the Kubernetes API validates quantity syntax. A quota requires workloads to
-specify corresponding resource limits.
+specify corresponding resource limits. The partner services namespace has no
+ResourceQuota configured by the controller.
+
+Each services namespace contains three controller-managed Deployments and
+cluster-internal Services: `squid-reverse-proxy` on port 3128, and
+`mcp-gateway` and `llm-gateway` on port 5678. Squid is a forward proxy; its
+initial configuration denies all requests until filtering rules are defined.
+Agents are not automatically configured or forced to route traffic through it;
+network enforcement and proxy policy are not yet implemented.
+The gateway Deployments run HTTP echo placeholders, not the final gateways.
+The Squid configuration is stored in the `squid-config` ConfigMap. The
+controller restores its managed resources if they are changed or deleted.
+The cluster must be able to pull the Squid and placeholder images.
 
 Build the controller image from the repository root with
 `docker build -f k8s/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
@@ -166,7 +178,7 @@ Run the controller's simulated API checks with
 The controller owns namespaces using the Project UID and will not adopt an
 existing namespace or quota. Namespace names are cluster-wide, so Projects in
 different Kubernetes namespaces must not generate the same names. Removing an
-entry deletes its agent namespace and everything in it. Deleting a Project
+entry deletes its agent and services namespaces and everything in them. Deleting a Project
 deletes all its managed namespaces and their contents; a finalizer waits for
 deletion to finish. Keep the controller running while deleting Projects. Errors
 such as name collisions and invalid generated names are logged and retried.

@@ -93,11 +93,16 @@ internal sealed class ProjectController(IKubernetesApi api, ILogger<ProjectContr
         }
 
         var desired = new Dictionary<string, JsonNode?> { [name] = null };
+        var servicesNamespaces = new HashSet<string>();
         foreach (var agent in project["spec"]!["agentNamespaces"]?.AsArray() ?? [])
         {
             var nsName = name + "--" + agent!["name"]!.GetValue<string>();
-            if (!desired.TryAdd(nsName, agent["resourceLimits"]))
+            if (
+                !desired.TryAdd(nsName, agent["resourceLimits"])
+                || !desired.TryAdd(nsName + "--services", null)
+            )
                 throw new InvalidOperationException("Duplicate namespace name.");
+            servicesNamespaces.Add(nsName + "--services");
         }
         foreach (var nsName in desired.Keys)
             if (nsName.Length > 63 || !NamespaceName.IsMatch(nsName))
@@ -135,6 +140,8 @@ internal sealed class ProjectController(IKubernetesApi api, ILogger<ProjectContr
 
             if (limits is not null)
                 await ReconcileQuotaAsync(nsName, uid, limits, ct);
+            if (servicesNamespaces.Contains(nsName))
+                await new ServicesReconciler(api).ReconcileAsync(nsName, uid, ct);
         }
         foreach (var ns in existing)
             if (!desired.ContainsKey(ns["metadata"]!["name"]!.GetValue<string>()))
