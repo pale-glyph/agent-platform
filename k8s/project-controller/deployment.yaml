@@ -14,7 +14,7 @@ kind: ClusterRole
 metadata:
   name: agent-platform-project-controller
 rules:
-  - apiGroups: [agentplatform.io]
+  - apiGroups: [paleglyph.com]
     resources: [projects]
     verbs: [get, list, patch]
   - apiGroups: [""]

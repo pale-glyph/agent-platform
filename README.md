@@ -130,6 +130,12 @@ the definition with `kubectl apply -f k8s/project-crd.yaml`, then create the
 example with `kubectl apply -f k8s/project-example.yaml`. Set the example's
 namespace to the intended namespace before applying it.
 
+Projects use the `paleglyph.com/v1alpha1` API group. If the earlier
+`agentplatform.io` CRD and controller were deployed, delete its Projects and
+wait for their old controller to finish namespace cleanup before removing the
+old controller and CRD. Changing the API group does not migrate those Projects
+or their finalizers and ownership labels.
+
 `metadata.name` identifies the Kubernetes object within its namespace;
 `spec.name` is the project display name and must contain a non-whitespace
 character and be at most 200 characters. The controller uses `metadata.name`,

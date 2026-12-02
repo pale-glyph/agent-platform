@@ -13,7 +13,7 @@ Assert(
     api.Patches.Count == 1 && api.Created.Count == 0,
     "finalizer must be registered before creating namespaces"
 );
-project["metadata"]!["finalizers"] = new JsonArray("agentplatform.io/project-namespaces");
+project["metadata"]!["finalizers"] = new JsonArray("paleglyph.com/project-namespaces");
 await controller.ReconcileAsync(project, default);
 Assert(
     api.Created.ContainsKey("sample") && api.Created.ContainsKey("sample--worker"),
@@ -42,7 +42,7 @@ try
 {
     await new ProjectController(collision, NullLogger<ProjectController>.Instance).ReconcileAsync(
         JsonNode.Parse(
-            """{"metadata":{"name":"sample","namespace":"default","uid":"project-uid","resourceVersion":"1","finalizers":["agentplatform.io/project-namespaces"]},"spec":{}}"""
+            """{"metadata":{"name":"sample","namespace":"default","uid":"project-uid","resourceVersion":"1","finalizers":["paleglyph.com/project-namespaces"]},"spec":{}}"""
         )!,
         default
     );
@@ -72,7 +72,7 @@ internal sealed class FakeApi : IKubernetesApi
                     Created
                         .Values.Where(x =>
                             x["metadata"]
-                                ?["labels"]?["agentplatform.io/project-uid"]?.GetValue<string>()
+                                ?["labels"]?["paleglyph.com/project-uid"]?.GetValue<string>()
                             == "project-uid"
                         )
                         .Select(x => x.DeepClone())

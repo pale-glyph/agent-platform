@@ -16,8 +16,8 @@ await builder.Build().RunAsync();
 internal sealed class ProjectController(IKubernetesApi api, ILogger<ProjectController> logger)
     : BackgroundService
 {
-    private const string Finalizer = "agentplatform.io/project-namespaces";
-    private const string OwnerLabel = "agentplatform.io/project-uid";
+    private const string Finalizer = "paleglyph.com/project-namespaces";
+    private const string OwnerLabel = "paleglyph.com/project-uid";
     private const string QuotaName = "agent-platform-limits";
     private static readonly Regex NamespaceName = new(
         "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
@@ -31,7 +31,7 @@ internal sealed class ProjectController(IKubernetesApi api, ILogger<ProjectContr
             try
             {
                 var list = await api.GetAsync(
-                    "/apis/agentplatform.io/v1alpha1/projects",
+                    "/apis/paleglyph.com/v1alpha1/projects",
                     stoppingToken
                 );
                 foreach (var item in list["items"]!.AsArray())
@@ -69,7 +69,7 @@ internal sealed class ProjectController(IKubernetesApi api, ILogger<ProjectContr
         var uid = metadata["uid"]!.GetValue<string>();
         var sourceNamespace = metadata["namespace"]!.GetValue<string>();
         var path =
-            $"/apis/agentplatform.io/v1alpha1/namespaces/{Uri.EscapeDataString(sourceNamespace)}/projects/{Uri.EscapeDataString(name)}";
+            $"/apis/paleglyph.com/v1alpha1/namespaces/{Uri.EscapeDataString(sourceNamespace)}/projects/{Uri.EscapeDataString(name)}";
         var finalizers = metadata["finalizers"]
             ?.AsArray()
             .Select(x => x!.GetValue<string>())
