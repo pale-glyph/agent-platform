@@ -2,6 +2,8 @@
 
 This diagram describes the current application containers and their principal connections. Dashed lines represent external dependencies or startup provisioning.
 
+The current application services are .NET-based. The planned Kubernetes version will implement its platform services and controllers in Rust; see the [Kubernetes version specification](kubernetes-version-specification.md). This diagram describes the current deployment, not a completed Rust implementation.
+
 ```mermaid
 flowchart LR
     operator["Operator"] --> gateway["Traefik"] --> admin["Administration UI<br/>Next.js"]

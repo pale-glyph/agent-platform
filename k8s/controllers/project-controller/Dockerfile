@@ -1,11 +1,10 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM rust:1.94-bookworm AS build
 WORKDIR /source
-COPY Directory.Build.props ./
-COPY k8s/controllers/project-controller/ k8s/controllers/project-controller/
-RUN dotnet publish k8s/controllers/project-controller/AgentPlatform.ProjectController.csproj -c Release -o /publish
+COPY k8s/controllers/project-controller/Cargo.toml k8s/controllers/project-controller/Cargo.lock ./
+COPY k8s/controllers/project-controller/src/ ./src/
+RUN cargo build --locked --release
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
-WORKDIR /app
-COPY --from=build /publish/ ./
-USER $APP_UID
-ENTRYPOINT ["dotnet", "AgentPlatform.ProjectController.dll"]
+FROM debian:bookworm-slim
+COPY --from=build /source/target/release/agent-platform-project-controller /usr/local/bin/project-controller
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/project-controller"]

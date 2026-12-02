@@ -3,6 +3,7 @@
 .codex
 **/bin
 **/obj
+**/target
 **/node_modules
 **/.next
 .env

@@ -2,7 +2,7 @@
 
 > A platform for operating long-running, message-driven AI agents: define an agent, give it work, observe its execution, and retain an auditable record of the result.
 
-Agent Platform is an in-progress management and execution service built with **.NET**, **PostgreSQL**, and **NATS JetStream**. It is designed around the concerns that emerge once agents move beyond a single request/response: durable work queues, retries, execution state, human steering, run history, and operational visibility.
+Agent Platform is an in-progress management and execution service built with **.NET**, **PostgreSQL**, and **NATS JetStream**. Its planned Kubernetes version will use **Rust** for platform services and controllers. It is designed around the concerns that emerge once agents move beyond a single request/response: durable work queues, retries, execution state, human steering, run history, and operational visibility.
 
 ## Why this project?
 
@@ -83,11 +83,11 @@ stateDiagram-v2
 
 | Area | Choice | Role |
 | --- | --- | --- |
-| Runtime | .NET / ASP.NET Core | HTTP API, background services, workers |
+| Runtime | .NET / ASP.NET Core (existing); Rust (planned Kubernetes version) | HTTP API, background services, workers, and Kubernetes controllers |
 | Database | PostgreSQL | Source of truth for configuration and execution history |
 | Messaging | NATS JetStream | Durable dispatch, consumer acknowledgements, event fan-out |
 | Administration UI | Next.js (React) + TypeScript | Project administration, CRUD, agent-thread conversations, and run operations |
-| Data access | Entity Framework Core | PostgreSQL migrations and persistence mapping |
+| Data access | Entity Framework Core (existing .NET services) | PostgreSQL migrations and persistence mapping |
 | Observability | OpenTelemetry *(planned)* | Traces, metrics, and structured diagnostics |
 | Local stack | Docker Compose | Reproducible API, worker, administration UI, PostgreSQL, and NATS environment |
 
@@ -99,6 +99,7 @@ stateDiagram-v2
 - [Platform administration agent](docs/design/003-platform-administration-agent.md) — a UI-created agent that configures its project through explicitly granted MCP tools.
 - [Agent consumer specification](docs/agent-consumer-specification.md) — integrate a coding agent with chat threads and signed webhook events.
 - [Knowledge Base microservice specification](docs/knowledge-base-microservice-specification.md) — proposed project-scoped documents, asynchronous pgvector indexing, and explicitly granted MCP retrieval.
+- [Kubernetes version specification](docs/kubernetes-version-specification.md) — Rust implementation target, shared platform requirements, and transition from the existing controller.
 
 ## Repository status
 
@@ -123,6 +124,10 @@ The application-facing thread API, exposed locally at `http://localhost:8081`, r
 - `DELETE /api/projects/{projectId}/agent-threads/{threadId}`
 
 ## Kubernetes Project resource
+
+The Kubernetes version is specified to use Rust for its platform services and
+controllers. The Project controller is implemented in Rust. See the
+[Kubernetes version specification](docs/kubernetes-version-specification.md).
 
 The initial namespaced `Project` custom resource definition is in
 `k8s/crds/project-crd.yaml`, with an example in `k8s/crds/examples/project-example.yaml`. Install
@@ -176,7 +181,17 @@ The controller runs in-cluster and reconciles every 10 seconds. Run one replica;
 leader election is not implemented.
 
 Run the controller's simulated API checks with
-`dotnet run --project k8s/controllers/project-controller-tests/AgentPlatform.ProjectController.Tests.csproj`.
+`cargo test --locked --manifest-path k8s/controllers/project-controller/Cargo.toml`.
+For a host build, install the Rust toolchain and run `cargo build --locked
+--manifest-path k8s/controllers/project-controller/Cargo.toml`.
+VS Code recommends the rust-analyzer extension and is configured to load the
+controller's Cargo project when the repository root is opened.
+
+When upgrading from the C# controller, use the same deployment and replace its
+image with the Rust image. The deployment uses a single replica and the Recreate
+strategy; wait for the old controller to stop before starting any separately
+managed Rust controller. Both implementations use the same Project finalizer
+and ownership labels, so existing managed resources remain under reconciliation.
 
 The controller owns namespaces using the Project UID and will not adopt an
 existing namespace or quota. Namespace names are cluster-wide, so Projects in

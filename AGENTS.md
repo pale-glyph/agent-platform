@@ -2,7 +2,7 @@
 
 ## Project intent
 
-Agent Platform manages and executes asynchronous AI-agent work, including operator conversations and steering during an active run. The backend is .NET-based, PostgreSQL is the source of truth, and NATS JetStream provides durable asynchronous messaging.
+Agent Platform manages and executes asynchronous AI-agent work, including operator conversations and steering during an active run. The existing backend is .NET-based; the Kubernetes version is to be implemented in Rust. PostgreSQL is the source of truth, and NATS JetStream provides durable asynchronous messaging.
 
 ## Architecture boundaries
 
@@ -24,10 +24,16 @@ Agent Platform manages and executes asynchronous AI-agent work, including operat
 - Do not leak Entity Framework entities through API contracts; use dedicated request and response DTOs.
 - Validate input at service boundaries and return problem details from HTTP endpoints.
 
+## Rust conventions
+
+- Implement the Kubernetes version's platform services and controllers in Rust.
+- Keep domain rules independent of Kubernetes and other infrastructure clients. Use asynchronous I/O, propagate cancellation and shutdown, and validate input at service boundaries.
+- Use `cargo fmt`, `cargo clippy`, and relevant `cargo test` suites for Rust changes. Preserve the durable state, messaging, security, and audit requirements in this guide.
+
 ## Administration UI conventions
 
 - Build the administration application in `apps/agent-platform-admin` with Next.js, React, and TypeScript.
-- Keep business rules in the .NET API. The browser must never connect directly to PostgreSQL or NATS.
+- Keep business rules in the platform API (.NET in the existing deployment, Rust in the Kubernetes version). The browser must never connect directly to PostgreSQL or NATS.
 - Keep agent-thread conversation and steering visible as tracked commands with delivery/outcome status, not optimistic chat-only state.
 - Require accessible controls, keyboard support, and labelled asynchronous status feedback for administrative actions.
 
