@@ -1,11 +1,17 @@
 namespace KnowledgeBase.Service.Domain;
+
 public sealed class KnowledgeBaseIndexingJob
 {
-    private KnowledgeBaseIndexingJob()
-    {
-    }
+    private KnowledgeBaseIndexingJob() { }
 
-    public KnowledgeBaseIndexingJob(Guid id, Guid projectId, Guid knowledgeBaseId, Guid documentId, Guid revisionId, DateTimeOffset now)
+    public KnowledgeBaseIndexingJob(
+        Guid id,
+        Guid projectId,
+        Guid knowledgeBaseId,
+        Guid documentId,
+        Guid revisionId,
+        DateTimeOffset now
+    )
     {
         Id = id;
         ProjectId = projectId;
@@ -29,7 +35,13 @@ public sealed class KnowledgeBaseIndexingJob
 
     public bool TryClaim(DateTimeOffset now, TimeSpan lease)
     {
-        if (Status is IndexingJobStatus.Ready or IndexingJobStatus.Superseded or IndexingJobStatus.Deleted || (Status == IndexingJobStatus.Processing && LeaseUntil > now))
+        if (
+            Status
+                is IndexingJobStatus.Ready
+                    or IndexingJobStatus.Superseded
+                    or IndexingJobStatus.Deleted
+            || (Status == IndexingJobStatus.Processing && LeaseUntil > now)
+        )
             return false;
         Status = IndexingJobStatus.Processing;
         LeaseUntil = now.Add(lease);

@@ -1,11 +1,16 @@
 namespace KnowledgeBase.Service.Domain;
+
 public sealed class KnowledgeBaseOutboxMessage
 {
-    private KnowledgeBaseOutboxMessage()
-    {
-    }
+    private KnowledgeBaseOutboxMessage() { }
 
-    public KnowledgeBaseOutboxMessage(Guid id, Guid jobId, Guid projectId, string payload, DateTimeOffset now)
+    public KnowledgeBaseOutboxMessage(
+        Guid id,
+        Guid jobId,
+        Guid projectId,
+        string payload,
+        DateTimeOffset now
+    )
     {
         Id = id;
         JobId = jobId;

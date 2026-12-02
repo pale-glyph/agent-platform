@@ -1,11 +1,18 @@
 namespace KnowledgeBase.Service.Domain;
+
 public sealed class KnowledgeBaseDocument
 {
-    private KnowledgeBaseDocument()
-    {
-    }
+    private KnowledgeBaseDocument() { }
 
-    public KnowledgeBaseDocument(Guid id, Guid projectId, Guid knowledgeBaseId, string title, string? externalId, string metadata, DateTimeOffset now)
+    public KnowledgeBaseDocument(
+        Guid id,
+        Guid projectId,
+        Guid knowledgeBaseId,
+        string title,
+        string? externalId,
+        string metadata,
+        DateTimeOffset now
+    )
     {
         Id = id;
         ProjectId = projectId;
@@ -23,7 +30,8 @@ public sealed class KnowledgeBaseDocument
     public string Title { get; private set; } = null!;
     public string Metadata { get; private set; } = null!;
     public Guid? ActiveRevisionId { get; private set; }
-    public DocumentIndexingStatus IndexingStatus { get; private set; } = DocumentIndexingStatus.Pending;
+    public DocumentIndexingStatus IndexingStatus { get; private set; } =
+        DocumentIndexingStatus.Pending;
     public DateTimeOffset? LastIndexedAt { get; private set; }
     public string? LastErrorCode { get; private set; }
     public string? LastErrorMessage { get; private set; }

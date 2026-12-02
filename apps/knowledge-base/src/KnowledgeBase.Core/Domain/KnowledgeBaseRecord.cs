@@ -1,15 +1,21 @@
 namespace KnowledgeBase.Service.Domain;
+
 public sealed class KnowledgeBaseRecord
 {
-    private KnowledgeBaseRecord()
-    {
-    }
+    private KnowledgeBaseRecord() { }
 
     public const string EmbeddingModel = "BAAI/bge-small-en-v1.5";
     public const int EmbeddingDimensions = 384;
     public const int ChunkSizeTokens = 384;
     public const int ChunkOverlapTokens = 64;
-    public KnowledgeBaseRecord(Guid id, Guid projectId, string name, string? description, DateTimeOffset now)
+
+    public KnowledgeBaseRecord(
+        Guid id,
+        Guid projectId,
+        string name,
+        string? description,
+        DateTimeOffset now
+    )
     {
         Id = id;
         ProjectId = projectId;

@@ -1,11 +1,22 @@
 namespace KnowledgeBase.Service.Domain;
+
 public sealed class KnowledgeBaseDocumentChunk
 {
-    private KnowledgeBaseDocumentChunk()
-    {
-    }
+    private KnowledgeBaseDocumentChunk() { }
 
-    public KnowledgeBaseDocumentChunk(Guid id, Guid projectId, Guid knowledgeBaseId, Guid documentId, Guid revisionId, int index, int start, int end, string text, string sha256, string embedding)
+    public KnowledgeBaseDocumentChunk(
+        Guid id,
+        Guid projectId,
+        Guid knowledgeBaseId,
+        Guid documentId,
+        Guid revisionId,
+        int index,
+        int start,
+        int end,
+        string text,
+        string sha256,
+        string embedding
+    )
     {
         Id = id;
         ProjectId = projectId;

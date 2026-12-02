@@ -1,11 +1,19 @@
 namespace KnowledgeBase.Service.Domain;
+
 public sealed class KnowledgeBaseDocumentRevision
 {
-    private KnowledgeBaseDocumentRevision()
-    {
-    }
+    private KnowledgeBaseDocumentRevision() { }
 
-    public KnowledgeBaseDocumentRevision(Guid id, Guid projectId, Guid knowledgeBaseId, Guid documentId, int number, string content, string sha256, DateTimeOffset now)
+    public KnowledgeBaseDocumentRevision(
+        Guid id,
+        Guid projectId,
+        Guid knowledgeBaseId,
+        Guid documentId,
+        int number,
+        string content,
+        string sha256,
+        DateTimeOffset now
+    )
     {
         Id = id;
         ProjectId = projectId;

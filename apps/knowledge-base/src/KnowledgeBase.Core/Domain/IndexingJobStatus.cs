@@ -1,4 +1,5 @@
 namespace KnowledgeBase.Service.Domain;
+
 public enum IndexingJobStatus
 {
     Pending,
@@ -6,5 +7,5 @@ public enum IndexingJobStatus
     Ready,
     Failed,
     Superseded,
-    Deleted
+    Deleted,
 }
