@@ -10,5 +10,30 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
+for command in docker kubectl k3s; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    printf 'Missing required command: %s\n' "$command" >&2
+    exit 1
+  fi
+done
+
+# Fail before building or starting services if the selected cluster is unavailable.
+kubectl cluster-info --request-timeout=10s >/dev/null
+
 docker compose --env-file .env build
 docker compose --env-file .env up --remove-orphans "$@" --detach
+
+# A fresh tag makes each rollout use the image just imported into K3s.
+controller_image="agent-platform-project-controller:$(date -u +%Y%m%d%H%M%S)-$$"
+docker build -f k8s/controllers/project-controller/Dockerfile -t "$controller_image" .
+if [[ "$EUID" -eq 0 ]]; then
+  docker save "$controller_image" | k3s ctr images import -
+else
+  docker save "$controller_image" | sudo k3s ctr images import -
+fi
+
+kubectl apply -f k8s/crds/project-crd.yaml
+kubectl wait --for=condition=Established --timeout=60s crd/projects.paleglyph.com
+sed "s|image: agent-platform-project-controller:latest|image: $controller_image|" \
+  k8s/controllers/project-controller/deployment.yaml | kubectl apply -f -
+kubectl rollout status deployment/project-controller -n agent-platform-system --timeout=120s

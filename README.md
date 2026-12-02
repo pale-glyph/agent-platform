@@ -122,6 +122,70 @@ The application-facing thread API, exposed locally at `http://localhost:8081`, r
 - `GET /api/projects/{projectId}/agent-threads/`
 - `DELETE /api/projects/{projectId}/agent-threads/{threadId}`
 
+## Kubernetes Project resource
+
+The initial namespaced `Project` custom resource definition is in
+`k8s/crds/project-crd.yaml`, with an example in `k8s/crds/examples/project-example.yaml`. Install
+the definition with `kubectl apply -f k8s/crds/project-crd.yaml`, then create the
+example with `kubectl apply -f k8s/crds/examples/project-example.yaml`. Set the example's
+namespace to the intended namespace before applying it.
+
+Projects use the `paleglyph.com/v1alpha1` API group. If the earlier
+`agentplatform.io` CRD and controller were deployed, delete its Projects and
+wait for their old controller to finish namespace cleanup before removing the
+old controller and CRD. Changing the API group does not migrate those Projects
+or their finalizers and ownership labels.
+
+`metadata.name` identifies the Kubernetes object within its namespace;
+`spec.name` is the project display name and must contain a non-whitespace
+character and be at most 200 characters. The controller uses `metadata.name`,
+not the display name, to name namespaces. There is no synchronization with the
+platform API or PostgreSQL; PostgreSQL remains authoritative for platform projects.
+
+The optional `spec.agentNamespaces` array describes agent namespaces by their
+Kubernetes namespace name. Each entry requires `resourceLimits.cpu` and
+`resourceLimits.memory` as strings using Kubernetes quantity notation, such
+as `"2"` and `4Gi`. The controller creates a project namespace named
+`<metadata.name>`, an agent namespace named `<metadata.name>--<agent namespace name>`,
+and a partner namespace named `<metadata.name>--<agent namespace name>--services`
+for each entry. All generated names must be unique valid DNS labels of at most
+63 characters. It applies a ResourceQuota for `limits.cpu` and `limits.memory` in each agent namespace;
+the Kubernetes API validates quantity syntax. A quota requires workloads to
+specify corresponding resource limits. The partner services namespace has no
+ResourceQuota configured by the controller.
+
+Each services namespace contains three controller-managed Deployments and
+cluster-internal Services: `squid-proxy` on port 3128, and
+`mcp-gateway` and `llm-gateway` on port 5678. Squid is a forward proxy; its
+initial configuration denies all requests until filtering rules are defined.
+Agents are not automatically configured or forced to route traffic through it;
+network enforcement and proxy policy are not yet implemented.
+The gateway Deployments run HTTP echo placeholders, not the final gateways.
+The Squid configuration is stored in the `squid-config` ConfigMap. The
+controller restores its managed resources if they are changed or deleted.
+The cluster must be able to pull the Squid and placeholder images.
+On upgrade, the controller removes the previous `squid-reverse-proxy`
+Deployment and Service when they belong to the Project. Clients using that
+Service's DNS name must switch to `squid-proxy`.
+
+Build the controller image from the repository root with
+`docker build -f k8s/controllers/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
+Make that image available to the cluster (or change the image in the deployment),
+then install it with `kubectl apply -f k8s/controllers/project-controller/deployment.yaml`.
+The controller runs in-cluster and reconciles every 10 seconds. Run one replica;
+leader election is not implemented.
+
+Run the controller's simulated API checks with
+`dotnet run --project k8s/controllers/project-controller-tests/AgentPlatform.ProjectController.Tests.csproj`.
+
+The controller owns namespaces using the Project UID and will not adopt an
+existing namespace or quota. Namespace names are cluster-wide, so Projects in
+different Kubernetes namespaces must not generate the same names. Removing an
+entry deletes its agent and services namespaces and everything in them. Deleting a Project
+deletes all its managed namespaces and their contents; a finalizer waits for
+deletion to finish. Keep the controller running while deleting Projects. Errors
+such as name collisions and invalid generated names are logged and retried.
+
 ## Project layout
 
 ```text
@@ -144,7 +208,7 @@ tests/
   AgentPlatform.UnitTests/
   AgentPlatform.IntegrationTests/
 docker-compose.yml              Local application and infrastructure stack
-run.sh                          Builds images and starts the local stack
+run.sh                          Starts the local stack and deploys the Project controller to K3s
 AGENTS.md                       Repository instructions for coding agents
 docs/design/                    Architecture and design records
 ```
@@ -154,6 +218,9 @@ docs/design/                    Architecture and design records
 Prerequisites:
 
 - Docker with Docker Compose
+- A local single-node K3s cluster, `kubectl` configured for that cluster, and
+  permission to apply cluster-scoped resources. The local `k3s` command needs
+  root access; `run.sh` uses `sudo` for the image import when run as a non-root user.
 
 Create your local configuration from the tracked template, then update any values required for your machine. `.env` is deliberately ignored by Git.
 
@@ -167,12 +234,20 @@ The control plane is deny-by-default. Set `ADMINISTRATION__BOOTSTRAP_ADMIN_CLERK
 
 To enable the dedicated administration chat, create a normal project agent named Jim, grant it the required platform MCP tools, create an API key for it in **Agents → API keys**, then set its UUID as `JIM_AGENT_ID` and the generated key as `JIM_AGENT_API_KEY` in `.env`. The API key is server-only and must not use a `NEXT_PUBLIC_` prefix. Rebuild the administration image after changing either value.
 
-Build the API, worker, and administration UI images, then start the complete local stack:
+Build and start the Compose services, then build and import the Project
+controller image into local K3s, install the CRD, and deploy the controller:
 
 ```bash
 ./run.sh -d
 docker compose ps
 ```
+
+`run.sh` deploys to the cluster selected by the current `kubectl` context; it
+does not create the example Project. The image is imported only into the local
+K3s node, so multi-node clusters need a registry or image distribution to every
+eligible node. The script waits for the CRD and controller rollout and exits
+with an error if either fails. Compose services may already be running if a
+later Kubernetes deployment step fails.
 
 ### Knowledge bases
 

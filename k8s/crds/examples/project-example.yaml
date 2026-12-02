@@ -1,0 +1,12 @@
+apiVersion: paleglyph.com/v1alpha1
+kind: Project
+metadata:
+  name: example-project
+  namespace: default
+spec:
+  name: Example Project
+  agentNamespaces:
+    - name: example-agents
+      resourceLimits:
+        cpu: "2"
+        memory: 4Gi
