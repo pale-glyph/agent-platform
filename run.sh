@@ -32,7 +32,7 @@ else
   docker save "$controller_image" | sudo k3s ctr images import -
 fi
 
-kubectl apply -f k8s/project-crd.yaml
+kubectl apply -f k8s/crds/project-crd.yaml
 kubectl wait --for=condition=Established --timeout=60s crd/projects.paleglyph.com
 sed "s|image: agent-platform-project-controller:latest|image: $controller_image|" \
   k8s/project-controller/deployment.yaml | kubectl apply -f -

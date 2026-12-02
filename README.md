@@ -125,8 +125,8 @@ The application-facing thread API, exposed locally at `http://localhost:8081`, r
 ## Kubernetes Project resource
 
 The initial namespaced `Project` custom resource definition is in
-`k8s/project-crd.yaml`, with an example in `k8s/project-example.yaml`. Install
-the definition with `kubectl apply -f k8s/project-crd.yaml`, then create the
+`k8s/crds/project-crd.yaml`, with an example in `k8s/project-example.yaml`. Install
+the definition with `kubectl apply -f k8s/crds/project-crd.yaml`, then create the
 example with `kubectl apply -f k8s/project-example.yaml`. Set the example's
 namespace to the intended namespace before applying it.
 
