@@ -28,7 +28,7 @@ internal sealed class ServicesReconciler(IKubernetesApi api)
         foreach (
             var (name, image, port) in new[]
             {
-                ("squid-reverse-proxy", "ubuntu/squid:6.6-24.04_beta", 3128),
+                ("squid-proxy", "ubuntu/squid:6.6-24.04_beta", 3128),
                 ("mcp-gateway", "hashicorp/http-echo:1.0.0", 5678),
                 ("llm-gateway", "hashicorp/http-echo:1.0.0", 5678),
             }
@@ -49,7 +49,7 @@ internal sealed class ServicesReconciler(IKubernetesApi api)
                 ["containers"] = new JsonArray(container),
             };
             var annotations = new JsonObject();
-            if (name == "squid-reverse-proxy")
+            if (name == "squid-proxy")
             {
                 container["volumeMounts"] = new JsonArray(
                     new JsonObject
@@ -118,6 +118,30 @@ internal sealed class ServicesReconciler(IKubernetesApi api)
             await EnsureAsync(apps + "/deployments", uid, deployment, ct);
             await EnsureAsync(core + "/services", uid, service, ct);
         }
+        await DeleteLegacyAsync(core + "/services/squid-reverse-proxy", uid, ct);
+        await DeleteLegacyAsync(apps + "/deployments/squid-reverse-proxy", uid, ct);
+    }
+
+    private async Task DeleteLegacyAsync(string path, string uid, CancellationToken ct)
+    {
+        var current = await api.GetOptionalAsync(path, ct);
+        if (current?["metadata"]?["labels"]?[OwnerLabel]?.GetValue<string>() != uid)
+            return;
+        var metadata = current!["metadata"]!;
+        await api.DeleteAsync(
+            path,
+            new JsonObject
+            {
+                ["apiVersion"] = "v1",
+                ["kind"] = "DeleteOptions",
+                ["preconditions"] = new JsonObject
+                {
+                    ["uid"] = metadata["uid"]!.GetValue<string>(),
+                    ["resourceVersion"] = metadata["resourceVersion"]!.GetValue<string>(),
+                },
+            },
+            ct
+        );
     }
 
     private async Task EnsureAsync(

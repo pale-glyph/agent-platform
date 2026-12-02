@@ -30,7 +30,34 @@ Assert(
     "only the agent namespace should receive a quota"
 );
 var servicesNamespace = "sample--worker--services";
-foreach (var workload in new[] { "squid-reverse-proxy", "mcp-gateway", "llm-gateway" })
+var migrationApi = new FakeApi();
+var oldDeployment = $"/apis/apps/v1/namespaces/{servicesNamespace}/deployments/squid-reverse-proxy";
+var oldService = $"/api/v1/namespaces/{servicesNamespace}/services/squid-reverse-proxy";
+migrationApi.Resources[oldDeployment] = JsonNode.Parse(
+    """{"metadata":{"uid":"old-deployment","resourceVersion":"1","labels":{"paleglyph.com/project-uid":"project-uid"}}}"""
+)!;
+migrationApi.Resources[oldService] = JsonNode.Parse(
+    """{"metadata":{"uid":"old-service","resourceVersion":"1","labels":{"paleglyph.com/project-uid":"other"}}}"""
+)!;
+await new ServicesReconciler(migrationApi).ReconcileAsync(
+    servicesNamespace,
+    "project-uid",
+    default
+);
+Assert(
+    !migrationApi.Resources.ContainsKey(oldDeployment),
+    "owned legacy deployment must be deleted"
+);
+Assert(migrationApi.Resources.ContainsKey(oldService), "unowned legacy service must be preserved");
+migrationApi.Resources[oldService]["metadata"]!["labels"]!["paleglyph.com/project-uid"] =
+    "project-uid";
+await new ServicesReconciler(migrationApi).ReconcileAsync(
+    servicesNamespace,
+    "project-uid",
+    default
+);
+Assert(!migrationApi.Resources.ContainsKey(oldService), "owned legacy service must be deleted");
+foreach (var workload in new[] { "squid-proxy", "mcp-gateway", "llm-gateway" })
 {
     Assert(
         api.Resources.ContainsKey(
@@ -230,6 +257,20 @@ internal sealed class FakeApi : IKubernetesApi
 
     public Task DeleteAsync(string path, JsonNode body, CancellationToken ct)
     {
+        if (Resources.TryGetValue(path, out var resource))
+        {
+            if (
+                body["preconditions"]?["uid"]?.GetValue<string>()
+                    != resource["metadata"]?["uid"]?.GetValue<string>()
+                || body["preconditions"]?["resourceVersion"]?.GetValue<string>()
+                    != resource["metadata"]?["resourceVersion"]?.GetValue<string>()
+            )
+                throw new Exception(
+                    "Resource deletion requires UID and resource version preconditions"
+                );
+            Resources.Remove(path);
+            return Task.CompletedTask;
+        }
         var name = path.Split('/').Last();
         AssertPreconditions(name, body);
         Created.Remove(name);

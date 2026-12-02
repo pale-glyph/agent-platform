@@ -155,7 +155,7 @@ specify corresponding resource limits. The partner services namespace has no
 ResourceQuota configured by the controller.
 
 Each services namespace contains three controller-managed Deployments and
-cluster-internal Services: `squid-reverse-proxy` on port 3128, and
+cluster-internal Services: `squid-proxy` on port 3128, and
 `mcp-gateway` and `llm-gateway` on port 5678. Squid is a forward proxy; its
 initial configuration denies all requests until filtering rules are defined.
 Agents are not automatically configured or forced to route traffic through it;
@@ -164,6 +164,9 @@ The gateway Deployments run HTTP echo placeholders, not the final gateways.
 The Squid configuration is stored in the `squid-config` ConfigMap. The
 controller restores its managed resources if they are changed or deleted.
 The cluster must be able to pull the Squid and placeholder images.
+On upgrade, the controller removes the previous `squid-reverse-proxy`
+Deployment and Service when they belong to the Project. Clients using that
+Service's DNS name must switch to `squid-proxy`.
 
 Build the controller image from the repository root with
 `docker build -f k8s/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
