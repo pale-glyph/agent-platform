@@ -2,9 +2,9 @@
 
 ## Scope and status
 
-The Kubernetes version of Agent Platform will implement its backend platform services, workers, and Kubernetes controllers in Rust. The administration UI remains Next.js, React, and TypeScript. PostgreSQL and NATS JetStream remain the durable store and messaging infrastructure. This is a target architecture, not a claim that the Rust version has been implemented.
+The Kubernetes version of Agent Platform will implement its backend platform services, workers, and Kubernetes controllers in Rust. Its administration UI uses React, React Router, Tailwind, and TypeScript; the existing .NET deployment retains its Next.js administration UI. PostgreSQL and NATS JetStream remain the durable store and messaging infrastructure. This is a target architecture, not a claim that the full Rust version has been implemented.
 
-The existing Compose application and its .NET services remain the current implementation. The Kubernetes Project controller is implemented in Rust; its build, deployment, and test commands are documented in the [README](../README.md#kubernetes-project-resource). Other Rust platform services remain planned. The separate knowledge-base specification describes its current .NET design; any Kubernetes Rust implementation must preserve its documented service contracts and behavior.
+The existing Compose application and its .NET services remain the current implementation. The Kubernetes Project controller is implemented in Rust; its build, deployment, and test commands are documented in the [README](../README.md#kubernetes-project-resource). An initial Rust API and React Router/Tailwind UI provide health endpoints and an overview, but no platform business operations or authentication yet; see [Kubernetes API and UI](../README.md#kubernetes-api-and-ui). Other Rust platform services remain planned. The separate knowledge-base specification describes its current .NET design; any Kubernetes Rust implementation must preserve its documented service contracts and behavior.
 
 ## Platform requirements
 

@@ -201,6 +201,48 @@ deletes all its managed namespaces and their contents; a finalizer waits for
 deletion to finish. Keep the controller running while deleting Projects. Errors
 such as name collisions and invalid generated names are logged and retried.
 
+## Kubernetes API and UI
+
+The Kubernetes application includes an initial Rust asynchronous REST API in
+`k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
+currently provides only `GET /api/health/live` and `GET /api/health/ready`;
+both report process health and do not check PostgreSQL, NATS, or Kubernetes.
+The UI displays the API readiness response. Project management, authentication,
+and other platform APIs are not implemented in these services yet. They are
+separate from the existing .NET API and Next.js administration application.
+
+For local development, install Rust and Node.js, then run these commands in
+separate terminals from the repository root:
+
+```bash
+cargo run --locked --manifest-path k8s/api/Cargo.toml
+cd k8s/ui && npm ci && npm run dev
+```
+
+Open the Vite URL printed in the terminal. Vite proxies `/api` to port 8080;
+the API listens on `0.0.0.0:8080` by default, configurable with
+`API_LISTEN_ADDRESS`. Run `cargo test --locked --manifest-path
+k8s/api/Cargo.toml` and `npm run build` in `k8s/ui` to verify the applications.
+VS Code's rust-analyzer configuration includes both Rust crates.
+
+To build and deploy the initial Kubernetes containers:
+
+```bash
+docker build -f k8s/api/Dockerfile -t agent-platform-k8s-api:latest .
+docker build -f k8s/ui/Dockerfile -t agent-platform-k8s-ui:latest .
+kubectl create namespace agent-platform-system --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f k8s/deploy/application.yaml
+kubectl -n agent-platform-system port-forward service/agent-platform-ui 8080:8080
+```
+
+Make both images available to the cluster nodes or update the manifest with
+registry image references before applying it. The namespace command can be
+omitted when the Project controller has already created it. Open
+`http://localhost:8080` after port forwarding. The UI container proxies
+same-origin `/api/` requests to the API Service; neither Service is exposed
+outside the cluster by default. Do not expose this initial application publicly:
+it does not yet authenticate users.
+
 ## Project layout
 
 ```text
