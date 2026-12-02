@@ -19,7 +19,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "k8s", "k8s", "{B7B24896-534
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "project-controller", "project-controller", "{E47DE237-66A2-1908-BAD0-D4C8AE917ACE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentPlatform.ProjectController", "k8s\project-controller\AgentPlatform.ProjectController.csproj", "{FF241E20-73F7-4002-8BE1-20CB40EECD31}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentPlatform.ProjectController", "k8s\controllers\project-controller\AgentPlatform.ProjectController.csproj", "{FF241E20-73F7-4002-8BE1-20CB40EECD31}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

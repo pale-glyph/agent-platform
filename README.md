@@ -169,14 +169,14 @@ Deployment and Service when they belong to the Project. Clients using that
 Service's DNS name must switch to `squid-proxy`.
 
 Build the controller image from the repository root with
-`docker build -f k8s/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
+`docker build -f k8s/controllers/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
 Make that image available to the cluster (or change the image in the deployment),
-then install it with `kubectl apply -f k8s/project-controller/deployment.yaml`.
+then install it with `kubectl apply -f k8s/controllers/project-controller/deployment.yaml`.
 The controller runs in-cluster and reconciles every 10 seconds. Run one replica;
 leader election is not implemented.
 
 Run the controller's simulated API checks with
-`dotnet run --project k8s/project-controller-tests/AgentPlatform.ProjectController.Tests.csproj`.
+`dotnet run --project k8s/controllers/project-controller-tests/AgentPlatform.ProjectController.Tests.csproj`.
 
 The controller owns namespaces using the Project UID and will not adopt an
 existing namespace or quota. Namespace names are cluster-wide, so Projects in

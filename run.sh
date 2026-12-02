@@ -25,7 +25,7 @@ docker compose --env-file .env up --remove-orphans "$@" --detach
 
 # A fresh tag makes each rollout use the image just imported into K3s.
 controller_image="agent-platform-project-controller:$(date -u +%Y%m%d%H%M%S)-$$"
-docker build -f k8s/project-controller/Dockerfile -t "$controller_image" .
+docker build -f k8s/controllers/project-controller/Dockerfile -t "$controller_image" .
 if [[ "$EUID" -eq 0 ]]; then
   docker save "$controller_image" | k3s ctr images import -
 else
@@ -35,5 +35,5 @@ fi
 kubectl apply -f k8s/crds/project-crd.yaml
 kubectl wait --for=condition=Established --timeout=60s crd/projects.paleglyph.com
 sed "s|image: agent-platform-project-controller:latest|image: $controller_image|" \
-  k8s/project-controller/deployment.yaml | kubectl apply -f -
+  k8s/controllers/project-controller/deployment.yaml | kubectl apply -f -
 kubectl rollout status deployment/project-controller -n agent-platform-system --timeout=120s
