@@ -122,6 +122,28 @@ The application-facing thread API, exposed locally at `http://localhost:8081`, r
 - `GET /api/projects/{projectId}/agent-threads/`
 - `DELETE /api/projects/{projectId}/agent-threads/{threadId}`
 
+## Kubernetes Project resource
+
+The initial namespaced `Project` custom resource definition is in
+`k8s/project-crd.yaml`, with an example in `k8s/project-example.yaml`. Install
+the definition with `kubectl apply -f k8s/project-crd.yaml`, then create the
+example with `kubectl apply -f k8s/project-example.yaml`. Set the example's
+namespace to the intended namespace before applying it.
+
+`metadata.name` identifies the Kubernetes object within its namespace;
+`spec.name` is the project display name and must contain a non-whitespace
+character and be at most 200 characters. This is an alpha schema only: there
+is no controller or synchronization with the platform API or PostgreSQL, so
+creating, changing, or deleting this resource does not manage a platform
+project. PostgreSQL remains the authoritative record for platform projects.
+
+The optional `spec.agentNamespaces` array describes agent namespaces by their
+Kubernetes namespace name. Each entry requires `resourceLimits.cpu` and
+`resourceLimits.memory` as strings using Kubernetes quantity notation, such
+as `"2"` and `4Gi`. Namespace names must be unique within a Project. These
+limits are declarations only; the CRD does not create namespaces or enforce
+quotas, and the schema does not yet validate quantity syntax.
+
 ## Project layout
 
 ```text
