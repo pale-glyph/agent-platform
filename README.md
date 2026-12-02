@@ -137,7 +137,8 @@ apps/
   knowledge-base/               Independently deployable knowledge-base solution
     src/
       KnowledgeBase.Api/         Project-scoped knowledge-base HTTP API
-      KnowledgeBase.Service/     Knowledge-base domain and PostgreSQL persistence
+      KnowledgeBase.Core/        Knowledge-base domain and persistence port
+      KnowledgeBase.Service/     PostgreSQL persistence adapter
       KnowledgeBase.Worker/      Independent document-indexing worker
 tests/
   AgentPlatform.UnitTests/
@@ -251,3 +252,9 @@ Never commit credentials or provider keys. Keep them in the ignored `.env` file 
 ## License
 
 A license will be selected before the first public release.
+
+## C# formatting
+
+C# files use the repository's `.editorconfig`: four-space indentation, LF line endings, a final newline, and braces and control-flow keywords on separate lines. Use `dotnet format AgentPlatform.sln` to apply the .NET formatting rules, and `dotnet format AgentPlatform.sln --verify-no-changes` to check them. The knowledge-base solution can also be formatted independently with `dotnet format apps/knowledge-base/KnowledgeBase.sln`.
+
+Keep at most one consecutive blank line in C# files. Check this separately with `python3 scripts/check-csharp-blank-lines.py`; `dotnet format` does not enforce that limit.
