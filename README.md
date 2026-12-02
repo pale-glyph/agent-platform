@@ -193,7 +193,7 @@ tests/
   AgentPlatform.UnitTests/
   AgentPlatform.IntegrationTests/
 docker-compose.yml              Local application and infrastructure stack
-run.sh                          Builds images and starts the local stack
+run.sh                          Starts the local stack and deploys the Project controller to K3s
 AGENTS.md                       Repository instructions for coding agents
 docs/design/                    Architecture and design records
 ```
@@ -203,6 +203,9 @@ docs/design/                    Architecture and design records
 Prerequisites:
 
 - Docker with Docker Compose
+- A local single-node K3s cluster, `kubectl` configured for that cluster, and
+  permission to apply cluster-scoped resources. The local `k3s` command needs
+  root access; `run.sh` uses `sudo` for the image import when run as a non-root user.
 
 Create your local configuration from the tracked template, then update any values required for your machine. `.env` is deliberately ignored by Git.
 
@@ -216,12 +219,20 @@ The control plane is deny-by-default. Set `ADMINISTRATION__BOOTSTRAP_ADMIN_CLERK
 
 To enable the dedicated administration chat, create a normal project agent named Jim, grant it the required platform MCP tools, create an API key for it in **Agents → API keys**, then set its UUID as `JIM_AGENT_ID` and the generated key as `JIM_AGENT_API_KEY` in `.env`. The API key is server-only and must not use a `NEXT_PUBLIC_` prefix. Rebuild the administration image after changing either value.
 
-Build the API, worker, and administration UI images, then start the complete local stack:
+Build and start the Compose services, then build and import the Project
+controller image into local K3s, install the CRD, and deploy the controller:
 
 ```bash
 ./run.sh -d
 docker compose ps
 ```
+
+`run.sh` deploys to the cluster selected by the current `kubectl` context; it
+does not create the example Project. The image is imported only into the local
+K3s node, so multi-node clusters need a registry or image distribution to every
+eligible node. The script waits for the CRD and controller rollout and exits
+with an error if either fails. Compose services may already be running if a
+later Kubernetes deployment step fails.
 
 ### Knowledge bases
 
