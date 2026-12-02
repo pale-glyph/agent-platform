@@ -18,7 +18,7 @@ spec:
       schema:
         openAPIV3Schema:
           type: object
-          description: A desired Agent Platform project; reconciliation is not yet implemented.
+          description: A desired Agent Platform project and its agent namespaces.
           required:
             - spec
           properties:

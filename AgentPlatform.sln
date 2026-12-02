@@ -15,6 +15,12 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentPlatform.AgentApi", "a
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentPlatform.Worker", "apps\agent-platform-services\src\AgentPlatform.Worker\AgentPlatform.Worker.csproj", "{F5AB0E2F-1C33-424F-B14B-10BB78BA742A}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "k8s", "k8s", "{B7B24896-5348-C98C-8C56-16519305C329}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "project-controller", "project-controller", "{E47DE237-66A2-1908-BAD0-D4C8AE917ACE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentPlatform.ProjectController", "k8s\project-controller\AgentPlatform.ProjectController.csproj", "{FF241E20-73F7-4002-8BE1-20CB40EECD31}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -97,8 +103,24 @@ Global
 		{F5AB0E2F-1C33-424F-B14B-10BB78BA742A}.Release|x64.Build.0 = Release|Any CPU
 		{F5AB0E2F-1C33-424F-B14B-10BB78BA742A}.Release|x86.ActiveCfg = Release|Any CPU
 		{F5AB0E2F-1C33-424F-B14B-10BB78BA742A}.Release|x86.Build.0 = Release|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Debug|x64.Build.0 = Debug|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Debug|x86.Build.0 = Debug|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Release|x64.ActiveCfg = Release|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Release|x64.Build.0 = Release|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Release|x86.ActiveCfg = Release|Any CPU
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{E47DE237-66A2-1908-BAD0-D4C8AE917ACE} = {B7B24896-5348-C98C-8C56-16519305C329}
+		{FF241E20-73F7-4002-8BE1-20CB40EECD31} = {E47DE237-66A2-1908-BAD0-D4C8AE917ACE}
 	EndGlobalSection
 EndGlobal

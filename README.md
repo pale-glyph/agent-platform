@@ -132,17 +132,38 @@ namespace to the intended namespace before applying it.
 
 `metadata.name` identifies the Kubernetes object within its namespace;
 `spec.name` is the project display name and must contain a non-whitespace
-character and be at most 200 characters. This is an alpha schema only: there
-is no controller or synchronization with the platform API or PostgreSQL, so
-creating, changing, or deleting this resource does not manage a platform
-project. PostgreSQL remains the authoritative record for platform projects.
+character and be at most 200 characters. The controller uses `metadata.name`,
+not the display name, to name namespaces. There is no synchronization with the
+platform API or PostgreSQL; PostgreSQL remains authoritative for platform projects.
 
 The optional `spec.agentNamespaces` array describes agent namespaces by their
 Kubernetes namespace name. Each entry requires `resourceLimits.cpu` and
 `resourceLimits.memory` as strings using Kubernetes quantity notation, such
 as `"2"` and `4Gi`. Namespace names must be unique within a Project. These
-limits are declarations only; the CRD does not create namespaces or enforce
-quotas, and the schema does not yet validate quantity syntax.
+controller creates a project namespace named `<metadata.name>` and an agent
+namespace named `<metadata.name>--<agent namespace name>` for each entry. Both
+generated names must be valid DNS labels of at most 63 characters. It applies
+a ResourceQuota for `limits.cpu` and `limits.memory` in each agent namespace;
+the Kubernetes API validates quantity syntax. A quota requires workloads to
+specify corresponding resource limits.
+
+Build the controller image from the repository root with
+`docker build -f k8s/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
+Make that image available to the cluster (or change the image in the deployment),
+then install it with `kubectl apply -f k8s/project-controller/deployment.yaml`.
+The controller runs in-cluster and reconciles every 10 seconds. Run one replica;
+leader election is not implemented.
+
+Run the controller's simulated API checks with
+`dotnet run --project k8s/project-controller-tests/AgentPlatform.ProjectController.Tests.csproj`.
+
+The controller owns namespaces using the Project UID and will not adopt an
+existing namespace or quota. Namespace names are cluster-wide, so Projects in
+different Kubernetes namespaces must not generate the same names. Removing an
+entry deletes its agent namespace and everything in it. Deleting a Project
+deletes all its managed namespaces and their contents; a finalizer waits for
+deletion to finish. Keep the controller running while deleting Projects. Errors
+such as name collisions and invalid generated names are logged and retried.
 
 ## Project layout
 
