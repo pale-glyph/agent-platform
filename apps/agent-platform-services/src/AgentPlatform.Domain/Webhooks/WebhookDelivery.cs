@@ -12,7 +12,18 @@ public sealed class WebhookDelivery
 {
     private WebhookDelivery() { }
 
-    public WebhookDelivery(Guid id, Guid projectId, Guid webhookId, string webhookName, Guid eventId, string eventType, string endpointUrl, string signingSecret, string payload, DateTimeOffset createdAt)
+    public WebhookDelivery(
+        Guid id,
+        Guid projectId,
+        Guid webhookId,
+        string webhookName,
+        Guid eventId,
+        string eventType,
+        string endpointUrl,
+        string signingSecret,
+        string payload,
+        DateTimeOffset createdAt
+    )
     {
         Id = id;
         ProjectId = projectId;
@@ -47,7 +58,12 @@ public sealed class WebhookDelivery
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
 
-    public void Claim(DateTimeOffset now) { AttemptCount++; RetryAttemptCount++; ClaimedUntil = now.AddMinutes(2); }
+    public void Claim(DateTimeOffset now)
+    {
+        AttemptCount++;
+        RetryAttemptCount++;
+        ClaimedUntil = now.AddMinutes(2);
+    }
 
     public void Succeed(DateTimeOffset now, int statusCode)
     {
@@ -83,7 +99,8 @@ public sealed class WebhookDelivery
 
     public void RetryManually(DateTimeOffset now)
     {
-        if (Status != WebhookDeliveryStatus.Failed) return;
+        if (Status != WebhookDeliveryStatus.Failed)
+            return;
         Status = WebhookDeliveryStatus.Pending;
         RetryAttemptCount = 0;
         NextAttemptAt = now;
@@ -95,7 +112,8 @@ public sealed class WebhookDelivery
 
     public void Cancel(DateTimeOffset now)
     {
-        if (Status is not (WebhookDeliveryStatus.Pending or WebhookDeliveryStatus.Failed)) return;
+        if (Status is not (WebhookDeliveryStatus.Pending or WebhookDeliveryStatus.Failed))
+            return;
         Status = WebhookDeliveryStatus.Cancelled;
         ClaimedUntil = null;
         CompletedAt = now;

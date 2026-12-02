@@ -20,6 +20,7 @@ public sealed class Account
     public bool IsAdmin { get; private set; }
 
     public void RecordActivity(DateTimeOffset occurredAt) => LastSeenAt = occurredAt;
+
     public void SetAdministrator(bool isAdmin) => IsAdmin = isAdmin;
 
     private static string NormalizeClerkUserId(string clerkUserId)
@@ -32,7 +33,10 @@ public sealed class Account
 
         if (normalized.Length > MaximumClerkUserIdLength)
         {
-            throw new ArgumentException($"A Clerk user ID must be {MaximumClerkUserIdLength} characters or fewer.", nameof(clerkUserId));
+            throw new ArgumentException(
+                $"A Clerk user ID must be {MaximumClerkUserIdLength} characters or fewer.",
+                nameof(clerkUserId)
+            );
         }
 
         return normalized;

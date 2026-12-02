@@ -9,7 +9,8 @@ public sealed class RemoveLegacyKnowledgeBaseTables : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.Sql("""
+        migrationBuilder.Sql(
+            """
             ALTER TABLE IF EXISTS agent_knowledge_base_grants
                 DROP CONSTRAINT IF EXISTS "FK_agent_knowledge_base_grants_knowledge_bases_knowledge_base_id";
             DROP TABLE IF EXISTS knowledge_base_document_chunks;
@@ -18,9 +19,12 @@ public sealed class RemoveLegacyKnowledgeBaseTables : Migration
             DROP TABLE IF EXISTS knowledge_base_document_revisions;
             DROP TABLE IF EXISTS knowledge_base_documents;
             DROP TABLE IF EXISTS knowledge_bases;
-            """);
+            """
+        );
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) =>
-        throw new NotSupportedException("Legacy knowledge-base data cannot be restored by rolling back this migration.");
+        throw new NotSupportedException(
+            "Legacy knowledge-base data cannot be restored by rolling back this migration."
+        );
 }

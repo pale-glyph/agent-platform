@@ -3,7 +3,8 @@ using Microsoft.Extensions.Configuration;
 
 namespace AgentPlatform.Infrastructure.Authentication;
 
-public sealed class ConfigurationAdministratorBootstrap(IConfiguration configuration) : IAdministratorBootstrap
+public sealed class ConfigurationAdministratorBootstrap(IConfiguration configuration)
+    : IAdministratorBootstrap
 {
     public bool IsBootstrapAdministrator(string clerkUserId) =>
         (configuration["Administration:BootstrapAdminClerkUserIds"] ?? string.Empty)

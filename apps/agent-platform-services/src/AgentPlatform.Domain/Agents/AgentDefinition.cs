@@ -6,7 +6,15 @@ public sealed class AgentDefinition
     public const int MaximumDescriptionLength = 2_000;
     public const int MaximumSystemPromptLength = 20_000;
 
-    public AgentDefinition(Guid id, Guid projectId, string name, string description, string systemPrompt, Guid? llmConfigurationId, DateTimeOffset createdAt)
+    public AgentDefinition(
+        Guid id,
+        Guid projectId,
+        string name,
+        string description,
+        string systemPrompt,
+        Guid? llmConfigurationId,
+        DateTimeOffset createdAt
+    )
     {
         Id = id;
         ProjectId = projectId;
@@ -30,7 +38,12 @@ public sealed class AgentDefinition
 
     public DateTimeOffset CreatedAt { get; }
 
-    public void Update(string name, string description, string systemPrompt, Guid? llmConfigurationId)
+    public void Update(
+        string name,
+        string description,
+        string systemPrompt,
+        Guid? llmConfigurationId
+    )
     {
         Name = Normalize(name, MaximumNameLength, "Agent name");
         Description = Normalize(description, MaximumDescriptionLength, "Agent description");
@@ -46,13 +59,22 @@ public sealed class AgentDefinition
             .ToList();
     }
 
-    public void ReplaceKnowledgeBaseGrants(IEnumerable<Guid> knowledgeBaseIds) => KnowledgeBaseGrants = knowledgeBaseIds.Distinct().Select(id => new AgentKnowledgeBaseGrant(Id, id)).ToList();
+    public void ReplaceKnowledgeBaseGrants(IEnumerable<Guid> knowledgeBaseIds) =>
+        KnowledgeBaseGrants = knowledgeBaseIds
+            .Distinct()
+            .Select(id => new AgentKnowledgeBaseGrant(Id, id))
+            .ToList();
 
     private static string Normalize(string value, int maximumLength, string fieldName)
     {
         var normalizedValue = value?.Trim();
-        if (string.IsNullOrWhiteSpace(normalizedValue)) throw new ArgumentException($"{fieldName} is required.", nameof(value));
-        if (normalizedValue.Length > maximumLength) throw new ArgumentException($"{fieldName} must be {maximumLength} characters or fewer.", nameof(value));
+        if (string.IsNullOrWhiteSpace(normalizedValue))
+            throw new ArgumentException($"{fieldName} is required.", nameof(value));
+        if (normalizedValue.Length > maximumLength)
+            throw new ArgumentException(
+                $"{fieldName} must be {maximumLength} characters or fewer.",
+                nameof(value)
+            );
         return normalizedValue;
     }
 }

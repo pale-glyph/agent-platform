@@ -11,7 +11,15 @@ public sealed class WebhookEndpoint
 
     private WebhookEndpoint() { }
 
-    public WebhookEndpoint(Guid id, Guid projectId, string name, string endpointUrl, string secret, IEnumerable<string> events, DateTimeOffset createdAt)
+    public WebhookEndpoint(
+        Guid id,
+        Guid projectId,
+        string name,
+        string endpointUrl,
+        string secret,
+        IEnumerable<string> events,
+        DateTimeOffset createdAt
+    )
     {
         Id = id;
         ProjectId = projectId;
@@ -37,20 +45,43 @@ public sealed class WebhookEndpoint
     {
         Name = Required(name, MaximumNameLength, "Webhook name");
         EndpointUrl = Required(endpointUrl, MaximumUrlLength, "Webhook URL");
-        if (!Uri.TryCreate(EndpointUrl, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw new ArgumentException("Webhook URL must be an absolute HTTP or HTTPS URL.", nameof(endpointUrl));
+        if (
+            !Uri.TryCreate(EndpointUrl, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+        )
+            throw new ArgumentException(
+                "Webhook URL must be an absolute HTTP or HTTPS URL.",
+                nameof(endpointUrl)
+            );
 
-        var normalizedEvents = (events ?? []).Select(item => item?.Trim() ?? "").Where(item => item.Length > 0).Distinct(StringComparer.Ordinal).Order().ToArray();
-        if (normalizedEvents.Length == 0) throw new ArgumentException("Select at least one event.", nameof(events));
-        var unknownEvent = normalizedEvents.FirstOrDefault(item => !WebhookEventTypes.All.Contains(item));
-        if (unknownEvent is not null) throw new ArgumentException($"Unsupported webhook event '{unknownEvent}'.", nameof(events));
+        var normalizedEvents = (events ?? [])
+            .Select(item => item?.Trim() ?? "")
+            .Where(item => item.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .Order()
+            .ToArray();
+        if (normalizedEvents.Length == 0)
+            throw new ArgumentException("Select at least one event.", nameof(events));
+        var unknownEvent = normalizedEvents.FirstOrDefault(item =>
+            !WebhookEventTypes.All.Contains(item)
+        );
+        if (unknownEvent is not null)
+            throw new ArgumentException(
+                $"Unsupported webhook event '{unknownEvent}'.",
+                nameof(events)
+            );
 
         if (!string.IsNullOrWhiteSpace(secret))
         {
             var normalizedSecret = secret.Trim();
-            if (normalizedSecret.Length < MinimumSecretLength || normalizedSecret.Length > MaximumSecretLength)
-                throw new ArgumentException($"Webhook secret must be between {MinimumSecretLength} and {MaximumSecretLength} characters.", nameof(secret));
+            if (
+                normalizedSecret.Length < MinimumSecretLength
+                || normalizedSecret.Length > MaximumSecretLength
+            )
+                throw new ArgumentException(
+                    $"Webhook secret must be between {MinimumSecretLength} and {MaximumSecretLength} characters.",
+                    nameof(secret)
+                );
             Secret = normalizedSecret;
         }
         else if (string.IsNullOrEmpty(Secret))
@@ -63,6 +94,7 @@ public sealed class WebhookEndpoint
     }
 
     public void Disable() => IsEnabled = false;
+
     public void Enable() => IsEnabled = true;
 
     public void RecordSuccess()
@@ -90,8 +122,13 @@ public sealed class WebhookEndpoint
     private static string Required(string value, int maximumLength, string field)
     {
         var result = value?.Trim();
-        if (string.IsNullOrWhiteSpace(result)) throw new ArgumentException($"{field} is required.", nameof(value));
-        if (result.Length > maximumLength) throw new ArgumentException($"{field} must be {maximumLength} characters or fewer.", nameof(value));
+        if (string.IsNullOrWhiteSpace(result))
+            throw new ArgumentException($"{field} is required.", nameof(value));
+        if (result.Length > maximumLength)
+            throw new ArgumentException(
+                $"{field} must be {maximumLength} characters or fewer.",
+                nameof(value)
+            );
         return result;
     }
 }

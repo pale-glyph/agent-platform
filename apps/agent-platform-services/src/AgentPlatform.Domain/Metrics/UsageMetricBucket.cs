@@ -3,7 +3,17 @@ namespace AgentPlatform.Domain.Metrics;
 /// <summary>A 15-minute aggregate of successful LLM completion usage for one reporting scope.</summary>
 public sealed class UsageMetricBucket
 {
-    public UsageMetricBucket(UsageMetricScope scope, Guid scopeId, DateTimeOffset bucketStart, long callCount, long inputTokens, long cachedInputTokens, long outputTokens, long reasoningTokens, long totalTokens)
+    public UsageMetricBucket(
+        UsageMetricScope scope,
+        Guid scopeId,
+        DateTimeOffset bucketStart,
+        long callCount,
+        long inputTokens,
+        long cachedInputTokens,
+        long outputTokens,
+        long reasoningTokens,
+        long totalTokens
+    )
     {
         Scope = scope;
         ScopeId = scopeId;
@@ -27,4 +37,10 @@ public sealed class UsageMetricBucket
     public long TotalTokens { get; }
 }
 
-public enum UsageMetricScope { Platform, Project, Agent, Llm }
+public enum UsageMetricScope
+{
+    Platform,
+    Project,
+    Agent,
+    Llm,
+}

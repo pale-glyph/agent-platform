@@ -6,7 +6,8 @@ public sealed record AgentVersion(
     int VersionNumber,
     string Instructions,
     AgentVersionStatus Status,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt
+);
 
 public enum AgentVersionStatus
 {

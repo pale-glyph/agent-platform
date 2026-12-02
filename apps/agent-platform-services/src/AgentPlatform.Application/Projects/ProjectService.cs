@@ -3,7 +3,11 @@ using AgentPlatform.Domain.Projects;
 
 namespace AgentPlatform.Application.Projects;
 
-public sealed class ProjectService(IProjectRepository projects, IWebhookEventPublisher webhookEvents, TimeProvider timeProvider)
+public sealed class ProjectService(
+    IProjectRepository projects,
+    IWebhookEventPublisher webhookEvents,
+    TimeProvider timeProvider
+)
 {
     public async Task<IReadOnlyList<ProjectSummary>> ListAsync(CancellationToken cancellationToken)
     {
@@ -11,7 +15,10 @@ public sealed class ProjectService(IProjectRepository projects, IWebhookEventPub
         return items.Select(ToSummary).ToArray();
     }
 
-    public async Task<ProjectSummary?> FindAsync(Guid projectId, CancellationToken cancellationToken)
+    public async Task<ProjectSummary?> FindAsync(
+        Guid projectId,
+        CancellationToken cancellationToken
+    )
     {
         var project = await projects.FindByIdAsync(projectId, cancellationToken);
         return project is null ? null : ToSummary(project);
@@ -25,7 +32,11 @@ public sealed class ProjectService(IProjectRepository projects, IWebhookEventPub
         return ToSummary(project);
     }
 
-    public async Task<ProjectSummary?> UpdateAsync(Guid projectId, string name, CancellationToken cancellationToken)
+    public async Task<ProjectSummary?> UpdateAsync(
+        Guid projectId,
+        string name,
+        CancellationToken cancellationToken
+    )
     {
         var project = await projects.FindByIdAsync(projectId, cancellationToken);
         if (project is null)
@@ -35,7 +46,12 @@ public sealed class ProjectService(IProjectRepository projects, IWebhookEventPub
 
         project.Rename(name);
         var summary = ToSummary(project);
-        await webhookEvents.EnqueueAsync(projectId, AgentPlatform.Domain.Webhooks.WebhookEventTypes.ProjectUpdated, summary, cancellationToken);
+        await webhookEvents.EnqueueAsync(
+            projectId,
+            AgentPlatform.Domain.Webhooks.WebhookEventTypes.ProjectUpdated,
+            summary,
+            cancellationToken
+        );
         await projects.SaveChangesAsync(cancellationToken);
         return summary;
     }
@@ -53,5 +69,6 @@ public sealed class ProjectService(IProjectRepository projects, IWebhookEventPub
         return true;
     }
 
-    private static ProjectSummary ToSummary(Project project) => new(project.Id, project.Name, project.CreatedAt);
+    private static ProjectSummary ToSummary(Project project) =>
+        new(project.Id, project.Name, project.CreatedAt);
 }
