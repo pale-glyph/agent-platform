@@ -64,8 +64,8 @@ export function Roles({ project }: { project: string }) {
     catch (e) { setError(e instanceof Error ? e.message : 'The role could not be deleted.') }
     finally { setBusy(false) }
   }
-  return <section className="mt-10" aria-labelledby="roles-heading">
-    <div className="flex flex-wrap items-center justify-between gap-4"><h2 id="roles-heading" className="text-xl font-semibold">Agent roles</h2><div className="flex gap-2"><button className={button} type="button" disabled={busy} onClick={() => { setLoading(true); setError(''); void load().catch(() => setError('Roles could not be loaded.')).finally(() => setLoading(false)) }}>Refresh</button><button className={button} type="button" disabled={busy} onClick={() => { setEditing(null); setDraft(empty); setShowForm(true); setError(''); setMessage('') }}>New role</button></div></div>
+  return <section className="resource-page" aria-labelledby="roles-heading">
+    <div className="flex flex-wrap items-center justify-between gap-4"><h1 id="roles-heading" className="section-title">Agent roles</h1><div className="flex gap-2"><button className={button} type="button" disabled={busy} onClick={() => { setLoading(true); setError(''); void load().catch(() => setError('Roles could not be loaded.')).finally(() => setLoading(false)) }}>Refresh</button><button className={button} type="button" disabled={busy} onClick={() => { setEditing(null); setDraft(empty); setShowForm(true); setError(''); setMessage('') }}>New role</button></div></div>
     <p className="mt-2 text-sm text-[#c0cbd8]">Define responsibilities and system instructions for agents in this project.</p>
     {message && <p className="mt-4 text-[#95e8b4]" role="status">{message}</p>}
     {error && <p className="mt-4 text-[#ffb9c6]" role="alert">{error}</p>}

@@ -281,6 +281,7 @@ mod tests {
             "/api/projects/default/one",
             "/api/projects/one",
             "/api/projects/one/roles",
+            "/api/projects/one/llms",
         ] {
             assert_eq!(
                 router

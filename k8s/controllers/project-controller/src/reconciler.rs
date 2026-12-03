@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const FINALIZER: &str = "paleglyph.com/project-namespaces";
 const OWNER: &str = "paleglyph.com/project-uid";
+const POD_ROLE: &str = "paleglyph.com/workload-role";
 const QUOTA: &str = "agent-platform-limits";
 const SQUID_CONFIG: &str = "http_port 3128\nhttp_access deny all\nvisible_hostname squid\n";
 
@@ -266,12 +267,24 @@ pub async fn reconcile_services(api: &impl Api, ns: &str, uid: &str) -> Result<(
     let core = format!("/api/v1/namespaces/{}", enc(ns));
     let apps = format!("/apis/apps/v1/namespaces/{}", enc(ns));
     ensure(api, &format!("{core}/configmaps"), uid, json!({"apiVersion":"v1","kind":"ConfigMap","metadata":metadata("squid-config",uid),"data":{"squid.conf":SQUID_CONFIG}})).await?;
-    for (name, image, port) in [
-        ("squid-proxy", "ubuntu/squid:6.6-24.04_beta", 3128),
-        ("mcp-gateway", "hashicorp/http-echo:1.0.0", 5678),
-        ("llm-gateway", "hashicorp/http-echo:1.0.0", 5678),
+    for (name, image, port, role) in [
+        ("squid-proxy", "ubuntu/squid:6.6-24.04_beta", 3128, "proxy"),
+        (
+            "mcp-gateway",
+            "hashicorp/http-echo:1.0.0",
+            5678,
+            "mcp-gateway",
+        ),
+        (
+            "llm-gateway",
+            "hashicorp/http-echo:1.0.0",
+            5678,
+            "llm-gateway",
+        ),
     ] {
         let labels = json!({"app.kubernetes.io/name":name,OWNER:uid});
+        let mut pod_labels = labels.clone();
+        pod_labels[POD_ROLE] = role.into();
         let mut container =
             json!({"name":name,"image":image,"ports":[{"containerPort":port,"protocol":"TCP"}]});
         let mut pod = json!({"automountServiceAccountToken":false});
@@ -285,7 +298,7 @@ pub async fn reconcile_services(api: &impl Api, ns: &str, uid: &str) -> Result<(
             container["args"] = json!([format!("-text=hello from {name}")]);
         }
         pod["containers"] = json!([container]);
-        let deployment = json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":metadata(name,uid),"spec":{"replicas":1,"selector":{"matchLabels":labels},"template":{"metadata":{"labels":labels,"annotations":annotations},"spec":pod}}});
+        let deployment = json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":metadata(name,uid),"spec":{"replicas":1,"selector":{"matchLabels":labels},"template":{"metadata":{"labels":pod_labels,"annotations":annotations},"spec":pod}}});
         let service = json!({"apiVersion":"v1","kind":"Service","metadata":metadata(name,uid),"spec":{"type":"ClusterIP","selector":labels,"ports":[{"name":"http","port":port,"targetPort":port,"protocol":"TCP"}]}});
         ensure(api, &format!("{apps}/deployments"), uid, deployment).await?;
         ensure(api, &format!("{core}/services"), uid, service).await?;

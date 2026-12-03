@@ -48,7 +48,7 @@ pub struct AgentNamespace {
 }
 #[derive(Debug, Serialize)]
 pub struct Member {
-    name: String,
+    role: String,
     health: Health,
 }
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -214,6 +214,7 @@ async fn members(
     token: &str,
     ns: &str,
     uid: &str,
+    default_role: &str,
 ) -> Result<Result<Option<Vec<Member>>, ()>, BoxError> {
     let response = client
         .get(format!("{base}/api/v1/namespaces/{ns}"))
@@ -244,12 +245,13 @@ async fn members(
             .json()
             .await?;
         for item in page["items"].as_array().ok_or("Missing list items")? {
-            let name = item
-                .pointer("/metadata/name")
-                .and_then(|v| v.as_str())
-                .ok_or("Missing name")?;
             result.push(Member {
-                name: name.to_owned(),
+                role: item
+                    .pointer("/metadata/labels/paleglyph.com~1workload-role")
+                    .and_then(|value| value.as_str())
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or(default_role)
+                    .to_owned(),
                 health: health(item),
             });
         }
@@ -262,7 +264,7 @@ async fn members(
             break;
         }
     }
-    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result.sort_by(|a, b| a.role.cmp(&b.role));
     Ok(Ok(Some(result)))
 }
 async fn get_namespace_details(
@@ -291,11 +293,11 @@ async fn get_namespace_details(
     if !dns_label(&agent_ns) || !dns_label(&service_ns) {
         return Err("Invalid generated namespace name".into());
     }
-    let agents = match members(client, base, token, &agent_ns, &uid).await? {
+    let agents = match members(client, base, token, &agent_ns, &uid, "agent").await? {
         Ok(value) => value,
         Err(()) => return Ok(NamespaceLookup::OwnershipConflict),
     };
-    let services = match members(client, base, token, &service_ns, &uid).await? {
+    let services = match members(client, base, token, &service_ns, &uid, "unknown").await? {
         Ok(value) => value,
         Err(()) => return Ok(NamespaceLookup::OwnershipConflict),
     };
@@ -549,7 +551,7 @@ mod tests {
         }
         async fn pods() -> Json<serde_json::Value> {
             Json(
-                json!({"items":[{"metadata":{"name":"member"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}],"metadata":{}}),
+                json!({"items":[{"metadata":{"name":"member","labels":{"paleglyph.com/workload-role":"llm-gateway"}},"status":{"conditions":[{"type":"Ready","status":"True"}]}},{"metadata":{"name":"unlabeled"}}],"metadata":{}}),
             )
         }
         let server = Router::new()
@@ -568,8 +570,15 @@ mod tests {
         else {
             panic!("expected details")
         };
-        assert_eq!(details.agents.unwrap()[0].health, Health::Healthy);
-        assert_eq!(details.services.unwrap()[0].name, "member");
+        let agents = details.agents.unwrap();
+        assert_eq!(agents[0].role, "agent");
+        assert_eq!(agents[1].health, Health::Healthy);
+        assert_eq!(agents[1].role, "llm-gateway");
+        let services = details.services.unwrap();
+        assert_eq!(services[0].role, "llm-gateway");
+        assert_eq!(services[1].role, "unknown");
+        let json = serde_json::to_value(&services[0]).unwrap();
+        assert_eq!(json, json!({"role":"llm-gateway","health":"healthy"}));
         conflict.store(true, Ordering::SeqCst);
         assert!(matches!(
             get_namespace_details(&client, &base, "token", "one", "worker")
