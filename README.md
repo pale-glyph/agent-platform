@@ -239,9 +239,27 @@ Make both images available to the cluster nodes or update the manifest with
 registry image references before applying it. The namespace command can be
 omitted when the Project controller has already created it. Open
 `http://localhost:8080` after port forwarding. The UI container proxies
-same-origin `/api/` requests to the API Service; neither Service is exposed
-outside the cluster by default. Do not expose this initial application publicly:
+same-origin `/api/` requests to the API Service. The Services are cluster-internal;
+`run.sh` also applies the ingress described below. Do not expose this initial application publicly:
 it does not yet authenticate users.
+
+For access through the K3s Traefik ingress controller, `run.sh` applies the
+ingress automatically. For a manual deployment, apply the ingress after
+deploying the application:
+
+```bash
+kubectl apply -f k8s/deploy/ingress.yaml
+```
+
+Point the host configured in `k8s/deploy/ingress.yaml` at the ingress
+controller's reachable address, then open `http://<ingress-host>/`. Requests to `/api` and its subpaths go
+directly to the API Service without rewriting the path; all other paths go to
+the UI Service. For example, `/api/health/ready` returns the API readiness
+response. The ingress uses the `traefik` ingress class and plain HTTP for local
+development; change the host and ingress class for your environment. Configure
+TLS and authentication before exposing the application beyond a trusted local
+environment. The existing UI port-forward remains available without applying
+the ingress.
 
 ## Project layout
 
@@ -265,7 +283,7 @@ tests/
   AgentPlatform.UnitTests/
   AgentPlatform.IntegrationTests/
 docker-compose.yml              Local application and infrastructure stack
-run.sh                          Starts the local stack and deploys the Project controller to K3s
+run.sh                          Starts the local stack and deploys the Kubernetes services to K3s
 AGENTS.md                       Repository instructions for coding agents
 docs/design/                    Architecture and design records
 ```
@@ -292,7 +310,8 @@ The control plane is deny-by-default. Set `ADMINISTRATION__BOOTSTRAP_ADMIN_CLERK
 To enable the dedicated administration chat, create a normal project agent named Jim, grant it the required platform MCP tools, create an API key for it in **Agents → API keys**, then set its UUID as `JIM_AGENT_ID` and the generated key as `JIM_AGENT_API_KEY` in `.env`. The API key is server-only and must not use a `NEXT_PUBLIC_` prefix. Rebuild the administration image after changing either value.
 
 Build and start the Compose services, then build and import the Project
-controller image into local K3s, install the CRD, and deploy the controller:
+controller, Kubernetes API, and UI images into local K3s and deploy the CRD,
+controller, application, and ingress:
 
 ```bash
 ./run.sh -d
@@ -300,10 +319,10 @@ docker compose ps
 ```
 
 `run.sh` deploys to the cluster selected by the current `kubectl` context; it
-does not create the example Project. The image is imported only into the local
+does not create the example Project. The images are imported only into the local
 K3s node, so multi-node clusters need a registry or image distribution to every
-eligible node. The script waits for the CRD and controller rollout and exits
-with an error if either fails. Compose services may already be running if a
+eligible node. The script waits for the CRD and all three deployment rollouts
+and exits with an error if any fails. Compose services may already be running if a
 later Kubernetes deployment step fails.
 
 ### Knowledge bases
