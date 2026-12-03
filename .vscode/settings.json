@@ -2,6 +2,6 @@
     "dotnet.defaultSolution": "AgentPlatform.sln",
     "rust-analyzer.linkedProjects": [
         "k8s/controllers/project-controller/Cargo.toml",
-        "k8s/api/Cargo.toml"
+        "k8s/services/api/Cargo.toml"
     ]
 }

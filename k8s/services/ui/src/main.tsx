@@ -2,7 +2,7 @@ import { ClerkProvider, Show, SignInButton, SignUpButton, UserButton, useAuth } 
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router'
-import { AgentNamespaceDetails, ProjectDetails, Projects } from './projects'
+import { ProjectDetails, Projects } from './projects'
 import { Breadcrumbs } from './breadcrumbs'
 import './style.css'
 
@@ -36,9 +36,9 @@ function Overview() {
   return (
     <section aria-labelledby="overview-title">
       <Breadcrumbs items={[{ label: 'Overview' }]} />
-      <p className="text-sm font-semibold uppercase tracking-widest text-[#95e8b4]">Kubernetes</p>
+      <p className="text-sm font-semibold uppercase tracking-widest text-[#95e8b4]">Workspace</p>
       <h1 id="overview-title" className="mt-2 text-3xl font-semibold tracking-tight">Platform overview</h1>
-      <p className="mt-3 max-w-2xl text-[#c0cbd8]">The Kubernetes administration application is being built.</p>
+      <p className="mt-3 max-w-2xl text-[#c0cbd8]">Manage projects and agents from your workspace.</p>
       <div className="mt-8 rounded-xl border border-[#334155] bg-[#1e293b] p-6 shadow-sm">
         <h2 className="font-semibold text-[#e2e8f0]">API status</h2>
         <p role="status" aria-live="polite" className="mt-2 text-sm text-[#c0cbd8]">{status}</p>
@@ -72,7 +72,7 @@ function App() {
       </header>
       <main className="mx-auto max-w-6xl px-6 py-12">
         {!isLoaded ? <p role="status">Loading authentication…</p> : <>
-          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:name" element={<ProjectDetails />} /><Route path="/projects/:name/agent-namespaces/:agent" element={<AgentNamespaceDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
+          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:name" element={<ProjectDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
           <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-[#c0cbd8]">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="mt-6 rounded bg-[#95e8b4] px-4 py-2 font-medium text-[#102218] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign in</button></SignInButton></section></Show>
         </>}
       </main>

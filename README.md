@@ -214,10 +214,9 @@ such as name collisions and invalid generated names are logged and retried.
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
-`k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
+`k8s/services/api` and a React, React Router, and Tailwind UI in `k8s/services/ui`. The API
 provides `GET /api/health/live`, `GET /api/health/ready`, `GET /api/me`,
-`GET /api/projects`, `GET /api/projects/{name}`, and
-`GET /api/projects/{name}/agent-namespaces/{agent}/pods`.
+`GET /api/projects` and `GET /api/projects/{name}`.
 The health endpoints report process health and do not check PostgreSQL, NATS,
 or Kubernetes. All other routes require a Clerk session token in an
 `Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
@@ -227,15 +226,11 @@ It rejects pending sessions. Signing keys are cached for five minutes; a key
 rotation can take up to five minutes to be recognized. Authentication does not
 yet provide administrator or project authorization, which must be implemented
 before adding other business operations. Every signed-in user can read all
-Kubernetes `Project` resources across the cluster, including their display
-names and agent namespace resource limits. These resources
-are separate from platform projects in PostgreSQL; there is no synchronization.
-The API uses a dedicated service account with read-only Project, namespace, and
-pod permissions. It reads pod status only from the agent and services namespaces
-declared by the Project and checks their Project UID ownership labels. Selecting
-an agent namespace in the UI shows pod phase, ready containers, and restart counts
-for both namespaces; use Refresh to retrieve current status. Missing namespaces
-are shown explicitly. The UI uses Clerk sign-in and sign-up and calls the API
+Project records, including their identifiers, display names, and creation times.
+The API currently reads Kubernetes Project resources; these are separate from
+platform projects in PostgreSQL and are not synchronized. Agent information is
+not yet available through this API. The API uses a dedicated service account
+with read-only Project permissions. The UI uses Clerk sign-in and sign-up and calls the API
 with the signed-in user's session token. The Kubernetes
 application is separate from the existing .NET API and Next.js administration
 application.
@@ -247,8 +242,8 @@ separate terminals from the repository root:
 export CLERK_JWT_ISSUER='https://your-clerk-issuer.example'
 export CLERK_AUTHORIZED_PARTIES='http://localhost:5173'
 export VITE_CLERK_PUBLISHABLE_KEY='<your-clerk-publishable-key>'
-cargo run --locked --manifest-path k8s/api/Cargo.toml
-cd k8s/ui && npm ci && npm run dev
+cargo run --locked --manifest-path k8s/services/api/Cargo.toml
+cd k8s/services/ui && npm ci && npm run dev
 ```
 
 Use the same existing Clerk instance's issuer and publishable key, and a
@@ -263,15 +258,15 @@ http://localhost:8080/api/me`. Do not put session tokens in source control.
 Open the Vite URL printed in the terminal. Vite proxies `/api` to port 8080;
 the API listens on `0.0.0.0:8080` by default, configurable with
 `API_LISTEN_ADDRESS`. Run `cargo test --locked --manifest-path
-k8s/api/Cargo.toml` (requires the `openssl` executable to generate a temporary
-test key) and `npm run build` in `k8s/ui` to verify the applications.
+k8s/services/api/Cargo.toml` (requires the `openssl` executable to generate a temporary
+test key) and `npm run build` in `k8s/services/ui` to verify the applications.
 VS Code's rust-analyzer configuration includes both Rust crates.
 
 To build and deploy the initial Kubernetes containers:
 
 ```bash
-docker build -f k8s/api/Dockerfile -t agent-platform-k8s-api:latest .
-docker build -f k8s/ui/Dockerfile -t agent-platform-k8s-ui:latest .
+docker build -f k8s/services/api/Dockerfile -t agent-platform-k8s-api:latest .
+docker build -f k8s/services/ui/Dockerfile -t agent-platform-k8s-ui:latest .
 export CLERK_PUBLISHABLE_KEY="$VITE_CLERK_PUBLISHABLE_KEY"
 ./k8s/scripts/configure-clerk.sh
 kubectl apply -f k8s/deploy/application.yaml
