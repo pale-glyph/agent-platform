@@ -11,7 +11,7 @@ use serde_json::json;
 use std::{env, sync::Arc, time::Duration};
 
 const ACCOUNT: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +21,7 @@ pub struct Project {
     created_at: Option<String>,
     agent_namespaces: Vec<AgentNamespace>,
     #[serde(skip)]
-    uid: Option<String>,
+    pub(crate) uid: Option<String>,
 }
 #[derive(Deserialize)]
 struct KubeProject {
@@ -100,7 +100,7 @@ pub trait ProjectSource: Send + Sync {
 
 pub struct KubernetesProjects;
 impl KubernetesProjects {
-    async fn client() -> Result<(reqwest::Client, String, String), BoxError> {
+    pub(crate) async fn client() -> Result<(reqwest::Client, String, String), BoxError> {
         let host = env::var("KUBERNETES_SERVICE_HOST")?;
         let host = if host.contains(':') && !host.starts_with('[') {
             format!("[{host}]")
@@ -166,7 +166,7 @@ async fn list_pages(
     Ok(projects)
 }
 
-async fn get_project(
+pub(crate) async fn get_project(
     client: &reqwest::Client,
     base: &str,
     token: &str,
@@ -330,7 +330,7 @@ async fn list(State(state): State<ProjectsState>) -> Response {
         Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Projects unavailable"),
     }
 }
-fn dns_label(value: &str) -> bool {
+pub(crate) fn dns_label(value: &str) -> bool {
     let bytes = value.as_bytes();
     !bytes.is_empty()
         && bytes.len() <= 63
@@ -340,7 +340,7 @@ fn dns_label(value: &str) -> bool {
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
-fn dns_subdomain(value: &str) -> bool {
+pub(crate) fn dns_subdomain(value: &str) -> bool {
     value.len() <= 253 && value.split('.').all(dns_label)
 }
 async fn detail(State(state): State<ProjectsState>, Path(name): Path<String>) -> Response {

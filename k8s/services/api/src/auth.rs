@@ -280,6 +280,7 @@ mod tests {
             "/api/projects",
             "/api/projects/default/one",
             "/api/projects/one",
+            "/api/projects/one/roles",
         ] {
             assert_eq!(
                 router
@@ -290,6 +291,26 @@ mod tests {
                     .status(),
                 StatusCode::UNAUTHORIZED
             );
+        }
+        for method in ["POST", "PATCH", "DELETE"] {
+            let path = if method == "POST" {
+                "/api/projects/one/roles"
+            } else {
+                "/api/projects/one/roles/role"
+            };
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}"))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
         let response = router
             .clone()

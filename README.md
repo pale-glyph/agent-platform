@@ -211,6 +211,40 @@ terminating; a finalizer waits for namespace deletion to finish. Kubernetes stil
 removes other namespace contents and any remaining finalizers. Keep the controller running while deleting Projects. Errors
 such as name collisions and invalid generated names are logged and retried.
 
+## Kubernetes AgentRole resource
+
+The namespace-scoped `AgentRole` CRD is defined alongside the project controller
+in `k8s/crds/agent-role-crd.yaml`. Install it with
+`kubectl apply -f k8s/crds/agent-role-crd.yaml` and wait for it with
+`kubectl wait --for=condition=Established --timeout=60s crd/agentroles.paleglyph.com`.
+`run.sh` installs both the Project and AgentRole CRDs.
+
+An AgentRole describes an AI agent's role through required nonblank `spec.role`,
+`spec.roleDescription`, and `spec.systemPrompt` fields. Create it in the
+project namespace (named after the Project's `metadata.name`) after the project
+controller has provisioned that namespace. The example in
+`k8s/crds/examples/agent-role-example.yaml` targets `example-project`; adjust
+its namespace to your project before applying it. Roles in different project
+namespaces are independent. Kubernetes namespace RBAC controls access to these
+resources; the CRD itself can also be created in other namespaces. Deleting a
+project also deletes the roles in its project namespace.
+
+The project page can list, create, edit, and delete these roles through the API.
+The API exposes `GET` and `POST /api/projects/{project}/roles` and
+`PATCH` and `DELETE /api/projects/{project}/roles/{name}`.
+All signed-in users can read and manage roles across all projects. This is the
+current administrator model; project-level authorization is not implemented.
+Updates
+and deletes reject stale versions. The API checks project namespace ownership
+before accessing roles; the API's Kubernetes service account has read and write
+permissions on AgentRole resources. Role values, including prompts, are stored
+in Kubernetes and should not contain credentials.
+
+The resource is a role definition only: the controller does not currently create
+agents, apply roles to them, or synchronize roles with PostgreSQL. It does not
+change the requirement that an agent thread is pinned to an immutable agent
+version. Do not include credentials or provider keys in role definitions.
+
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
@@ -225,8 +259,8 @@ API verifies RS256 signatures against the configured Clerk issuer's JWKS, the
 issuer, expiry, not-before time, session ID, and any authorized-party claim.
 It rejects pending sessions. Signing keys are cached for five minutes; a key
 rotation can take up to five minutes to be recognized. Authentication does not
-yet provide administrator or project authorization, which must be implemented
-before adding other business operations. Every signed-in user can read all
+yet provide project authorization; every signed-in user is currently treated as
+an administrator. Other business operations require an authorization design. Every signed-in user can read all
 Project records, including their identifiers, display names, and creation times.
 The API currently reads Kubernetes Project resources; these are separate from
 platform projects in PostgreSQL and are not synchronized. Agent information is
@@ -234,7 +268,7 @@ available as agent namespaces, agents, and services. The API uses readiness
 conditions to report healthy, unhealthy, or unknown; missing readiness information
 is unknown. Missing backing resources return unavailable lists rather than empty
 ones. The API checks ownership before reading each backing namespace and uses a
-dedicated service account with read-only Project, namespace, and pod permissions.
+dedicated service account with read-only Project, namespace, and pod permissions and AgentRole write permissions.
 The UI uses Clerk sign-in and sign-up and calls the API with the signed-in user's
 session token. The Kubernetes application is separate from the existing .NET API and Next.js administration
 application.
@@ -281,9 +315,8 @@ Make both images available to the cluster nodes or update the manifest with
 registry image references before applying it. Open
 `http://localhost:8080` after port forwarding. The UI container proxies
 same-origin `/api/` requests to the API Service. The Services are cluster-internal;
-`run.sh` also applies the ingress described below. The API does not yet enforce
-administrator or project authorization; implement those controls before adding
-business operations. The ConfigMap contains public configuration, not the Clerk
+`run.sh` also applies the ingress described below. All signed-in users can manage roles across projects; project-level
+authorization is not yet implemented. The ConfigMap contains public configuration, not the Clerk
 secret key. The UI reads the publishable key at container startup, not build time.
 Restart the API and UI deployments after changing the ConfigMap so new values
 take effect; `run.sh` will also roll out fresh images.
