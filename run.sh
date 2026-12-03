@@ -19,6 +19,10 @@ done
 
 # Fail before building or starting services if the selected cluster is unavailable.
 kubectl cluster-info --request-timeout=10s >/dev/null
+if ! kubectl -n agent-platform-system get configmap agent-platform-clerk >/dev/null 2>&1; then
+  printf 'Missing agent-platform-clerk ConfigMap in agent-platform-system; see the Kubernetes API and UI section in README.md.\n' >&2
+  exit 1
+fi
 
 docker compose --env-file .env build
 docker compose --env-file .env up --remove-orphans "$@" --detach

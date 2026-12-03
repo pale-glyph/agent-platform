@@ -205,24 +205,41 @@ such as name collisions and invalid generated names are logged and retried.
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
 `k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
-currently provides only `GET /api/health/live` and `GET /api/health/ready`;
-both report process health and do not check PostgreSQL, NATS, or Kubernetes.
-The UI displays the API readiness response. Project management, authentication,
-and other platform APIs are not implemented in these services yet. They are
+provides `GET /api/health/live`, `GET /api/health/ready`, and `GET /api/me`.
+The health endpoints report process health and do not check PostgreSQL, NATS,
+or Kubernetes. All other routes require a Clerk session token in an
+`Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
+API verifies RS256 signatures against the configured Clerk issuer's JWKS, the
+issuer, expiry, not-before time, session ID, and any authorized-party claim.
+It rejects pending sessions. Signing keys are cached for five minutes; a key
+rotation can take up to five minutes to be recognized. Authentication does not
+yet provide administrator or project authorization, which must be implemented
+before adding business operations. The UI displays the API readiness response;
+Clerk sign-in for this UI and other platform APIs are not implemented yet. They are
 separate from the existing .NET API and Next.js administration application.
 
 For local development, install Rust and Node.js, then run these commands in
 separate terminals from the repository root:
 
 ```bash
+export CLERK_JWT_ISSUER='https://your-clerk-issuer.example'
+export CLERK_AUTHORIZED_PARTIES='http://localhost:5173'
 cargo run --locked --manifest-path k8s/api/Cargo.toml
 cd k8s/ui && npm ci && npm run dev
 ```
 
+Use the existing Clerk instance's issuer and a comma-separated list of exact
+allowed frontend origins (without trailing slashes); these example values are
+placeholders. The API fails to start if either setting is absent or invalid.
+Health checks do not require a token. Other requests require a Clerk session
+token, for example `curl -H "Authorization: Bearer $CLERK_SESSION_TOKEN"
+http://localhost:8080/api/me`. Do not put session tokens in source control.
+
 Open the Vite URL printed in the terminal. Vite proxies `/api` to port 8080;
 the API listens on `0.0.0.0:8080` by default, configurable with
 `API_LISTEN_ADDRESS`. Run `cargo test --locked --manifest-path
-k8s/api/Cargo.toml` and `npm run build` in `k8s/ui` to verify the applications.
+k8s/api/Cargo.toml` (requires the `openssl` executable to generate a temporary
+test key) and `npm run build` in `k8s/ui` to verify the applications.
 VS Code's rust-analyzer configuration includes both Rust crates.
 
 To build and deploy the initial Kubernetes containers:
@@ -231,6 +248,10 @@ To build and deploy the initial Kubernetes containers:
 docker build -f k8s/api/Dockerfile -t agent-platform-k8s-api:latest .
 docker build -f k8s/ui/Dockerfile -t agent-platform-k8s-ui:latest .
 kubectl create namespace agent-platform-system --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n agent-platform-system create configmap agent-platform-clerk \
+  --from-literal=issuer="$CLERK_JWT_ISSUER" \
+  --from-literal=authorized-parties="$CLERK_AUTHORIZED_PARTIES" \
+  --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s/deploy/application.yaml
 kubectl -n agent-platform-system port-forward service/agent-platform-ui 8080:8080
 ```
@@ -241,7 +262,10 @@ omitted when the Project controller has already created it. Open
 `http://localhost:8080` after port forwarding. The UI container proxies
 same-origin `/api/` requests to the API Service. The Services are cluster-internal;
 `run.sh` also applies the ingress described below. Do not expose this initial application publicly:
-it does not yet authenticate users.
+the Kubernetes UI does not yet support sign-in and the API does not yet enforce
+administrator or project authorization. The ConfigMap contains public configuration,
+not the Clerk secret key. Restart the API deployment after changing it so the
+new values take effect.
 
 For access through the K3s Traefik ingress controller, `run.sh` applies the
 ingress automatically. For a manual deployment, apply the ingress after
@@ -308,6 +332,12 @@ Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and `CLERK_JWT_ISSU
 The control plane is deny-by-default. Set `ADMINISTRATION__BOOTSTRAP_ADMIN_CLERK_USER_IDS` to one or more comma-separated Clerk user IDs before the first administrator signs in. Bootstrap identities are persisted as administrators; administrators may then list accounts and grant or revoke administrator status through `PUT /api/accounts/{clerkUserId}/administrator` with `{ "isAdmin": true | false }`. All non-administrator accounts receive `403` from control-plane endpoints.
 
 To enable the dedicated administration chat, create a normal project agent named Jim, grant it the required platform MCP tools, create an API key for it in **Agents → API keys**, then set its UUID as `JIM_AGENT_ID` and the generated key as `JIM_AGENT_API_KEY` in `.env`. The API key is server-only and must not use a `NEXT_PUBLIC_` prefix. Rebuild the administration image after changing either value.
+
+Before running `run.sh`, create the namespace and `agent-platform-clerk`
+ConfigMap as shown in [Kubernetes API and UI](#kubernetes-api-and-ui), using
+your existing Clerk issuer and the origins permitted to obtain session tokens.
+For an ingress, include its actual UI origin in `CLERK_AUTHORIZED_PARTIES`.
+The script checks that the ConfigMap exists before starting Compose services.
 
 Build and start the Compose services, then build and import the Project
 controller, Kubernetes API, and UI images into local K3s and deploy the CRD,

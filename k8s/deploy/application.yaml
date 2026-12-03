@@ -18,6 +18,17 @@ spec:
         - name: api
           image: agent-platform-k8s-api:latest
           imagePullPolicy: IfNotPresent
+          env:
+            - name: CLERK_JWT_ISSUER
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-platform-clerk
+                  key: issuer
+            - name: CLERK_AUTHORIZED_PARTIES
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-platform-clerk
+                  key: authorized-parties
           ports:
             - name: http
               containerPort: 8080

@@ -1,23 +1,30 @@
+mod auth;
+
+use auth::{ClerkAuth, Identity, require_clerk};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     http::{StatusCode, header},
+    middleware,
     response::IntoResponse,
     routing::get,
 };
 use serde_json::json;
 use std::{env, net::SocketAddr};
 
-fn app() -> Router {
+fn app(auth: ClerkAuth) -> Router {
     Router::new()
         .route("/api/health/live", get(health))
         .route("/api/health/ready", get(health))
+        .route("/api/me", get(me))
         .fallback(not_found)
+        .layer(middleware::from_fn_with_state(auth, require_clerk))
 }
-
 async fn health() -> impl IntoResponse {
     Json(json!({"status": "ok"}))
 }
-
+async fn me(Extension(identity): Extension<Identity>) -> impl IntoResponse {
+    Json(json!({"userId":identity.user_id}))
+}
 async fn not_found() -> impl IntoResponse {
     (
         StatusCode::NOT_FOUND,
@@ -25,20 +32,19 @@ async fn not_found() -> impl IntoResponse {
         Json(json!({"type":"about:blank","title":"Not Found","status":404})),
     )
 }
-
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let auth = ClerkAuth::from_env()?;
     let address: SocketAddr = env::var("API_LISTEN_ADDRESS")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("API listening on {}", listener.local_addr()?);
-    axum::serve(listener, app())
+    axum::serve(listener, app(auth))
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
 }
-
 async fn shutdown() {
     #[cfg(unix)]
     {
@@ -48,42 +54,4 @@ async fn shutdown() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{body::Body, http::Request};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    #[tokio::test]
-    async fn health_and_missing_routes_return_expected_responses() {
-        for path in ["/api/health/live", "/api/health/ready"] {
-            let response = app()
-                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            let body = response.into_body().collect().await.unwrap().to_bytes();
-            assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-                json!({"status":"ok"})
-            );
-        }
-        let response = app()
-            .oneshot(
-                Request::builder()
-                    .uri("/api/missing")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert_eq!(
-            response.headers()[header::CONTENT_TYPE],
-            "application/problem+json"
-        );
-    }
 }
