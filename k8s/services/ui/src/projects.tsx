@@ -2,6 +2,7 @@ import { useAuth } from '@clerk/react'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { Breadcrumbs } from './breadcrumbs'
+import { Roles } from './roles'
 
 type Project = { name: string; displayName: string; createdAt: string | null; agentNamespaces: { name: string }[] }
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T }
@@ -68,6 +69,7 @@ export function ProjectDetails() {
         <div><dt className="text-sm text-[#c0cbd8]">Project ID</dt><dd className="mt-1 font-medium">{state.value.name}</dd></div>
         <div><dt className="text-sm text-[#c0cbd8]">Created</dt><dd className="mt-1 font-medium">{state.value.createdAt ? new Date(state.value.createdAt).toLocaleString() : 'Not available'}</dd></div>
       </dl>
+      <Roles key={name} project={name} />
       <h2 className="mt-8 text-xl font-semibold">Agent namespaces</h2>
       {state.value.agentNamespaces.length === 0 ? <p className="mt-4 text-[#c0cbd8]">No agent namespaces configured.</p> :
         <ul className="mt-4 space-y-3">{state.value.agentNamespaces.map(item => <li key={item.name}>
