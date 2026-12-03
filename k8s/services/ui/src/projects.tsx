@@ -80,13 +80,17 @@ export function ProjectDetails() {
 }
 
 
-type Member = { name: string; health: 'healthy' | 'unhealthy' | 'unknown' }
+type Member = { name: string; role: string; health: 'healthy' | 'unhealthy' | 'unknown' }
 type NamespaceDetails = { name: string; agents: Member[] | null; services: Member[] | null }
+function roleLabel(role: string) {
+  const labels: Record<string, string> = { 'llm-gateway': 'LLM Gateway', 'mcp-gateway': 'MCP Gateway', proxy: 'Proxy', agent: 'Agent', unknown: 'Unknown' }
+  return labels[role] ?? role.replaceAll('-', ' ')
+}
 function Members({ title, items }: { title: string; items: Member[] | null }) {
   return <section className="mt-8" aria-label={title}>
     <h2 className="text-xl font-semibold">{title}</h2>
     {items === null ? <p className="mt-4 text-[#c0cbd8]" role="status">Information is not available yet.</p> : items.length === 0 ? <p className="mt-4 text-[#c0cbd8]">No {title.toLowerCase()} found.</p> :
-      <div className="mt-4 overflow-x-auto rounded-xl border border-[#334155] bg-[#1e293b]"><table className="w-full text-left text-sm"><thead className="bg-[#0f172a]"><tr><th scope="col" className="p-4">Name</th><th scope="col" className="p-4">Health</th></tr></thead><tbody>{items.map(item => <tr key={item.name} className="border-t border-[#334155]"><td className="p-4">{item.name}</td><td className="p-4 capitalize">{item.health}</td></tr>)}</tbody></table></div>}
+      <div className="mt-4 overflow-x-auto rounded-xl border border-[#334155] bg-[#1e293b]"><table className="w-full text-left text-sm"><thead className="bg-[#0f172a]"><tr><th scope="col" className="p-4">Name</th><th scope="col" className="p-4">Role</th><th scope="col" className="p-4">Health</th></tr></thead><tbody>{items.map(item => <tr key={item.name} className="border-t border-[#334155]"><td className="p-4">{item.name}</td><td className="p-4">{roleLabel(item.role)}</td><td className="p-4 capitalize">{item.health}</td></tr>)}</tbody></table></div>}
   </section>
 }
 export function AgentNamespaceDetails() {

@@ -165,6 +165,12 @@ initial configuration denies all requests until filtering rules are defined.
 Agents are not automatically configured or forced to route traffic through it;
 network enforcement and proxy policy are not yet implemented.
 The gateway Deployments run HTTP echo placeholders, not the final gateways.
+Their pod templates carry the `paleglyph.com/workload-role` label with values
+`proxy`, `mcp-gateway`, and `llm-gateway`. Agent workload creators should use
+`paleglyph.com/workload-role: agent`. The UI displays these roles alongside
+health; unlabeled agent entries default to Agent and unlabeled services to Unknown.
+Existing managed workloads receive the new labels when the controller reconciles
+their pod templates.
 The Squid configuration is stored in the `squid-config` ConfigMap. The
 controller restores its managed resources if they are changed or deleted.
 The cluster must be able to pull the Squid and placeholder images.

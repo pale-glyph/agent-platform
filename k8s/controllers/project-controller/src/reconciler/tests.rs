@@ -216,3 +216,43 @@ async fn deletion_cleans_owned_services_even_in_terminating_namespaces() {
     reconcile(&api, &p).await.unwrap();
     assert!(api.state.lock().unwrap().patches.is_empty());
 }
+
+#[tokio::test]
+async fn service_role_labels_are_added_without_changing_selectors() {
+    let api = Fake::default();
+    let ns = "sample--worker--services";
+    reconcile_services(&api, ns, "project-uid").await.unwrap();
+    for (name, expected) in [
+        ("llm-gateway", "llm-gateway"),
+        ("mcp-gateway", "mcp-gateway"),
+        ("squid-proxy", "proxy"),
+    ] {
+        let path = format!("/apis/apps/v1/namespaces/{ns}/deployments/{name}");
+        let mut state = api.state.lock().unwrap();
+        let deployment = state.objects.get_mut(&path).unwrap();
+        assert_eq!(
+            deployment["spec"]["template"]["metadata"]["labels"][POD_ROLE],
+            expected
+        );
+        assert!(deployment["spec"]["selector"]["matchLabels"][POD_ROLE].is_null());
+        deployment["spec"]["template"]["metadata"]["labels"]
+            .as_object_mut()
+            .unwrap()
+            .remove(POD_ROLE);
+    }
+    reconcile_services(&api, ns, "project-uid").await.unwrap();
+    let state = api.state.lock().unwrap();
+    for (name, expected) in [
+        ("llm-gateway", "llm-gateway"),
+        ("mcp-gateway", "mcp-gateway"),
+        ("squid-proxy", "proxy"),
+    ] {
+        let path = format!("/apis/apps/v1/namespaces/{ns}/deployments/{name}");
+        let patch = state.patches.iter().find(|(p, _)| p == &path).unwrap();
+        assert_eq!(
+            patch.1["spec"]["template"]["metadata"]["labels"][POD_ROLE],
+            expected
+        );
+        assert!(patch.1["spec"]["selector"]["matchLabels"][POD_ROLE].is_null());
+    }
+}
