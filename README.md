@@ -211,6 +211,29 @@ terminating; a finalizer waits for namespace deletion to finish. Kubernetes stil
 removes other namespace contents and any remaining finalizers. Keep the controller running while deleting Projects. Errors
 such as name collisions and invalid generated names are logged and retried.
 
+## Kubernetes AgentRole resource
+
+The namespace-scoped `AgentRole` CRD is defined alongside the project controller
+in `k8s/crds/agent-role-crd.yaml`. Install it with
+`kubectl apply -f k8s/crds/agent-role-crd.yaml` and wait for it with
+`kubectl wait --for=condition=Established --timeout=60s crd/agentroles.paleglyph.com`.
+`run.sh` installs both the Project and AgentRole CRDs.
+
+An AgentRole describes an AI agent's role through required nonblank `spec.role`,
+`spec.roleDescription`, and `spec.systemPrompt` fields. Create it in the
+project namespace (named after the Project's `metadata.name`) after the project
+controller has provisioned that namespace. The example in
+`k8s/crds/examples/agent-role-example.yaml` targets `example-project`; adjust
+its namespace to your project before applying it. Roles in different project
+namespaces are independent. Kubernetes namespace RBAC controls access to these
+resources; the CRD itself can also be created in other namespaces. Deleting a
+project also deletes the roles in its project namespace.
+
+The resource is a role definition only: the controller does not currently create
+agents, apply roles to them, or synchronize roles with PostgreSQL. It does not
+change the requirement that an agent thread is pinned to an immutable agent
+version. Do not include credentials or provider keys in role definitions.
+
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
