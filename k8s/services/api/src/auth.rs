@@ -279,7 +279,7 @@ mod tests {
             "/api/unknown",
             "/api/projects",
             "/api/projects/default/one",
-            "/api/projects/default/one/agent-namespaces/worker/pods",
+            "/api/projects/one",
         ] {
             assert_eq!(
                 router

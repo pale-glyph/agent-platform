@@ -43,8 +43,8 @@ controller_image="agent-platform-project-controller:$image_tag"
 api_image="agent-platform-k8s-api:$image_tag"
 ui_image="agent-platform-k8s-ui:$image_tag"
 docker build -f k8s/controllers/project-controller/Dockerfile -t "$controller_image" .
-docker build -f k8s/api/Dockerfile -t "$api_image" .
-docker build -f k8s/ui/Dockerfile -t "$ui_image" .
+docker build -f k8s/services/api/Dockerfile -t "$api_image" .
+docker build -f k8s/services/ui/Dockerfile -t "$ui_image" .
 if [[ "$EUID" -eq 0 ]]; then
   docker save "$controller_image" "$api_image" "$ui_image" | k3s ctr images import -
 else

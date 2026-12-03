@@ -1,7 +1,7 @@
 FROM rust:1.94-bookworm AS build
 WORKDIR /source
-COPY k8s/api/Cargo.toml k8s/api/Cargo.lock ./
-COPY k8s/api/src ./src
+COPY k8s/services/api/Cargo.toml k8s/services/api/Cargo.lock ./
+COPY k8s/services/api/src ./src
 RUN cargo build --locked --release
 
 FROM debian:bookworm-slim

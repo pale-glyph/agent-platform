@@ -13,19 +13,7 @@ use std::{env, sync::Arc, time::Duration};
 const ACCOUNT: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Limits {
-    cpu: String,
-    memory: String,
-}
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentNamespace {
-    name: String,
-    resource_limits: Limits,
-}
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     name: String,
@@ -54,6 +42,33 @@ struct Spec {
     #[serde(default)]
     agent_namespaces: Vec<AgentNamespace>,
 }
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AgentNamespace {
+    name: String,
+}
+#[derive(Debug, Serialize)]
+pub struct Member {
+    name: String,
+    health: Health,
+}
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Health {
+    Healthy,
+    Unhealthy,
+    Unknown,
+}
+#[derive(Debug, Serialize)]
+pub struct NamespaceDetails {
+    name: String,
+    agents: Option<Vec<Member>>,
+    services: Option<Vec<Member>>,
+}
+pub enum NamespaceLookup {
+    Found(NamespaceDetails),
+    NotFound,
+    OwnershipConflict,
+}
 impl From<KubeProject> for Project {
     fn from(p: KubeProject) -> Self {
         Self {
@@ -80,36 +95,7 @@ struct ListMetadata {
 pub trait ProjectSource: Send + Sync {
     async fn list(&self) -> Result<Vec<Project>, BoxError>;
     async fn get(&self, name: &str) -> Result<Option<Project>, BoxError>;
-    async fn pods(&self, name: &str, agent: &str) -> Result<PodLookup, BoxError>;
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PodStatus {
-    name: String,
-    phase: String,
-    reason: Option<String>,
-    ready_containers: usize,
-    total_containers: usize,
-    restarts: u64,
-}
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NamespacePods {
-    namespace: String,
-    exists: bool,
-    pods: Vec<PodStatus>,
-}
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentPods {
-    agent: NamespacePods,
-    services: NamespacePods,
-}
-pub enum PodLookup {
-    Found(AgentPods),
-    NotFound,
-    OwnershipConflict,
+    async fn namespace(&self, project: &str, name: &str) -> Result<NamespaceLookup, BoxError>;
 }
 
 pub struct KubernetesProjects;
@@ -148,9 +134,9 @@ impl ProjectSource for KubernetesProjects {
         let (client, base, token) = Self::client().await?;
         get_project(&client, &base, &token, name).await
     }
-    async fn pods(&self, name: &str, agent: &str) -> Result<PodLookup, BoxError> {
+    async fn namespace(&self, project: &str, name: &str) -> Result<NamespaceLookup, BoxError> {
         let (client, base, token) = Self::client().await?;
-        get_agent_pods(&client, &base, &token, name, agent).await
+        get_namespace_details(&client, &base, &token, project, name).await
     }
 }
 
@@ -205,38 +191,51 @@ async fn get_project(
     ))
 }
 
-async fn namespace_pods(
+// Translate infrastructure readiness into application health. A missing readiness
+// condition is unknown, never implicitly healthy.
+fn health(item: &serde_json::Value) -> Health {
+    if !item["metadata"]["deletionTimestamp"].is_null() {
+        return Health::Unhealthy;
+    }
+    match item
+        .pointer("/status/conditions")
+        .and_then(|v| v.as_array())
+        .and_then(|conditions| conditions.iter().find(|c| c["type"] == "Ready"))
+        .and_then(|condition| condition["status"].as_str())
+    {
+        Some("True") => Health::Healthy,
+        Some("False") => Health::Unhealthy,
+        _ => Health::Unknown,
+    }
+}
+async fn members(
     client: &reqwest::Client,
     base: &str,
     token: &str,
-    namespace: &str,
-    project_uid: &str,
-) -> Result<Option<NamespacePods>, BoxError> {
+    ns: &str,
+    uid: &str,
+) -> Result<Result<Option<Vec<Member>>, ()>, BoxError> {
     let response = client
-        .get(format!("{base}/api/v1/namespaces/{namespace}"))
+        .get(format!("{base}/api/v1/namespaces/{ns}"))
         .bearer_auth(token)
         .send()
         .await?;
     if response.status() == StatusCode::NOT_FOUND {
-        return Ok(Some(NamespacePods {
-            namespace: namespace.into(),
-            exists: false,
-            pods: vec![],
-        }));
+        return Ok(Ok(None));
     }
-    let namespace_object: serde_json::Value = response.error_for_status()?.json().await?;
-    if namespace_object
+    let resource: serde_json::Value = response.error_for_status()?.json().await?;
+    if resource
         .pointer("/metadata/labels/paleglyph.com~1project-uid")
         .and_then(|v| v.as_str())
-        != Some(project_uid)
+        != Some(uid)
     {
-        return Ok(None);
+        return Ok(Err(()));
     }
+    let mut result = Vec::new();
     let mut continuation = String::new();
-    let mut pods = Vec::new();
     loop {
-        let response: serde_json::Value = client
-            .get(format!("{base}/api/v1/namespaces/{namespace}/pods"))
+        let page: serde_json::Value = client
+            .get(format!("{base}/api/v1/namespaces/{ns}/pods"))
             .bearer_auth(token)
             .query(&[("limit", "200"), ("continue", continuation.as_str())])
             .send()
@@ -244,66 +243,17 @@ async fn namespace_pods(
             .error_for_status()?
             .json()
             .await?;
-        let items = response["items"]
-            .as_array()
-            .ok_or("Missing pod list items")?;
-        for item in items {
+        for item in page["items"].as_array().ok_or("Missing list items")? {
             let name = item
                 .pointer("/metadata/name")
                 .and_then(|v| v.as_str())
-                .ok_or("Missing pod name")?;
-            let terminating = item
-                .pointer("/metadata/deletionTimestamp")
-                .is_some_and(|v| !v.is_null());
-            let statuses = item
-                .pointer("/status/containerStatuses")
-                .and_then(|v| v.as_array());
-            let ready = statuses.map_or(0, |s| {
-                s.iter()
-                    .filter(|v| v["ready"].as_bool() == Some(true))
-                    .count()
-            });
-            let init_statuses = item
-                .pointer("/status/initContainerStatuses")
-                .and_then(|v| v.as_array());
-            let all_statuses = || {
-                init_statuses
-                    .into_iter()
-                    .flatten()
-                    .chain(statuses.into_iter().flatten())
-            };
-            let restarts = all_statuses()
-                .filter_map(|v| v["restartCount"].as_u64())
-                .fold(0u64, u64::saturating_add);
-            let reason = all_statuses()
-                .find_map(|v| {
-                    v.pointer("/state/waiting/reason")
-                        .or_else(|| v.pointer("/state/terminated/reason"))
-                        .and_then(|v| v.as_str())
-                })
-                .or_else(|| item.pointer("/status/reason").and_then(|v| v.as_str()))
-                .map(str::to_owned);
-            let total = item
-                .pointer("/spec/containers")
-                .and_then(|v| v.as_array())
-                .map_or(0, Vec::len);
-            let phase = if terminating {
-                "Terminating"
-            } else {
-                item.pointer("/status/phase")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Unknown")
-            };
-            pods.push(PodStatus {
-                name: name.into(),
-                phase: phase.into(),
-                reason,
-                ready_containers: ready,
-                total_containers: total,
-                restarts,
+                .ok_or("Missing name")?;
+            result.push(Member {
+                name: name.to_owned(),
+                health: health(item),
             });
         }
-        continuation = response
+        continuation = page
             .pointer("/metadata/continue")
             .and_then(|v| v.as_str())
             .unwrap_or("")
@@ -312,48 +262,48 @@ async fn namespace_pods(
             break;
         }
     }
-    pods.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Some(NamespacePods {
-        namespace: namespace.into(),
-        exists: true,
-        pods,
-    }))
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Ok(Some(result)))
 }
-
-async fn get_agent_pods(
+async fn get_namespace_details(
     client: &reqwest::Client,
     base: &str,
     token: &str,
+    project: &str,
     name: &str,
-    agent: &str,
-) -> Result<PodLookup, BoxError> {
-    let Some(project) = get_project(client, base, token, name).await? else {
-        return Ok(PodLookup::NotFound);
+) -> Result<NamespaceLookup, BoxError> {
+    let Some(project_data) = get_project(client, base, token, project).await? else {
+        return Ok(NamespaceLookup::NotFound);
     };
-    if !project
+    if !project_data
         .agent_namespaces
         .iter()
-        .any(|entry| entry.name == agent)
+        .any(|entry| entry.name == name)
     {
-        return Ok(PodLookup::NotFound);
+        return Ok(NamespaceLookup::NotFound);
     }
-    let uid = project
+    let uid = project_data
         .uid
         .filter(|uid| !uid.is_empty())
         .ok_or("Project UID missing")?;
-    let agent_namespace = format!("{name}--{agent}");
-    let services_namespace = format!("{agent_namespace}--services");
-    if !dns_label(&agent_namespace) || !dns_label(&services_namespace) {
+    let agent_ns = format!("{project}--{name}");
+    let service_ns = format!("{agent_ns}--services");
+    if !dns_label(&agent_ns) || !dns_label(&service_ns) {
         return Err("Invalid generated namespace name".into());
     }
-    let Some(agent) = namespace_pods(client, base, token, &agent_namespace, &uid).await? else {
-        return Ok(PodLookup::OwnershipConflict);
+    let agents = match members(client, base, token, &agent_ns, &uid).await? {
+        Ok(value) => value,
+        Err(()) => return Ok(NamespaceLookup::OwnershipConflict),
     };
-    let Some(services) = namespace_pods(client, base, token, &services_namespace, &uid).await?
-    else {
-        return Ok(PodLookup::OwnershipConflict);
+    let services = match members(client, base, token, &service_ns, &uid).await? {
+        Ok(value) => value,
+        Err(()) => return Ok(NamespaceLookup::OwnershipConflict),
     };
-    Ok(PodLookup::Found(AgentPods { agent, services }))
+    Ok(NamespaceLookup::Found(NamespaceDetails {
+        name: name.to_owned(),
+        agents,
+        services,
+    }))
 }
 #[derive(Clone)]
 pub struct ProjectsState {
@@ -403,26 +353,22 @@ async fn detail(State(state): State<ProjectsState>, Path(name): Path<String>) ->
         Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Projects unavailable"),
     }
 }
-async fn pods(
+async fn namespace_detail(
     State(state): State<ProjectsState>,
-    Path((name, agent)): Path<(String, String)>,
+    Path((project, name)): Path<(String, String)>,
 ) -> Response {
-    if !dns_subdomain(&name) || !dns_label(&agent) {
-        return problem(
-            StatusCode::BAD_REQUEST,
-            "Invalid project or agent namespace identifier",
-        );
+    if !dns_subdomain(&project) || !dns_label(&name) {
+        return problem(StatusCode::BAD_REQUEST, "Invalid identifier");
     }
-    match state.source.pods(&name, &agent).await {
-        Ok(PodLookup::Found(pods)) => Json(pods).into_response(),
-        Ok(PodLookup::NotFound) => problem(
-            StatusCode::NOT_FOUND,
-            "Project or agent namespace not found",
-        ),
-        Ok(PodLookup::OwnershipConflict) => {
-            problem(StatusCode::CONFLICT, "Namespace ownership conflict")
+    match state.source.namespace(&project, &name).await {
+        Ok(NamespaceLookup::Found(value)) => Json(value).into_response(),
+        Ok(NamespaceLookup::NotFound) => {
+            problem(StatusCode::NOT_FOUND, "Agent namespace not found")
         }
-        Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Pod status unavailable"),
+        Ok(NamespaceLookup::OwnershipConflict) | Err(_) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agent namespace unavailable",
+        ),
     }
 }
 pub fn routes(state: ProjectsState) -> Router {
@@ -430,8 +376,8 @@ pub fn routes(state: ProjectsState) -> Router {
         .route("/api/projects", get(list))
         .route("/api/projects/{name}", get(detail))
         .route(
-            "/api/projects/{name}/agent-namespaces/{agent}/pods",
-            get(pods),
+            "/api/projects/{project}/agent-namespaces/{name}",
+            get(namespace_detail),
         )
         .with_state(state)
 }
@@ -451,14 +397,8 @@ mod tests {
             name: "one".into(),
             display_name: "Project One".into(),
             created_at: None,
-            uid: Some("project-uid".into()),
-            agent_namespaces: vec![AgentNamespace {
-                name: "worker".into(),
-                resource_limits: Limits {
-                    cpu: "2".into(),
-                    memory: "4Gi".into(),
-                },
-            }],
+            agent_namespaces: vec![],
+            uid: None,
         }
     }
     #[async_trait]
@@ -477,21 +417,17 @@ mod tests {
                 Ok((name == "one").then(sample))
             }
         }
-        async fn pods(&self, name: &str, agent: &str) -> Result<PodLookup, BoxError> {
+        async fn namespace(&self, project: &str, name: &str) -> Result<NamespaceLookup, BoxError> {
             if self.fail {
                 return Err("unavailable".into());
             }
-            if name != "one" || agent != "worker" {
-                return Ok(PodLookup::NotFound);
+            if project != "one" || name != "worker" {
+                return Ok(NamespaceLookup::NotFound);
             }
-            let pod_namespace = |name: &str| NamespacePods {
-                namespace: name.into(),
-                exists: true,
-                pods: vec![],
-            };
-            Ok(PodLookup::Found(AgentPods {
-                agent: pod_namespace("one--worker"),
-                services: pod_namespace("one--worker--services"),
+            Ok(NamespaceLookup::Found(NamespaceDetails {
+                name: name.into(),
+                agents: Some(vec![]),
+                services: None,
             }))
         }
     }
@@ -514,8 +450,8 @@ mod tests {
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["items"][0]["displayName"], "Project One");
         assert_eq!(
-            body["items"][0]["agentNamespaces"][0]["resourceLimits"]["memory"],
-            "4Gi"
+            body["items"][0],
+            json!({"name":"one","displayName":"Project One","createdAt":null,"agentNamespaces":[]})
         );
         assert_eq!(
             request(router(false), "/api/projects/one").await.status(),
@@ -537,33 +473,118 @@ mod tests {
             request(router(true), "/api/projects").await.status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
-        assert_eq!(
-            request(
-                router(false),
-                "/api/projects/one/agent-namespaces/worker/pods"
-            )
-            .await
-            .status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            request(
-                router(false),
-                "/api/projects/one/agent-namespaces/missing/pods"
-            )
-            .await
-            .status(),
-            StatusCode::NOT_FOUND
-        );
     }
     #[test]
-    fn converts_kubernetes_resource_and_defaults_missing_namespaces() {
+    fn converts_kubernetes_resource_to_project() {
         let object: KubeProject = serde_json::from_value(json!({"metadata":{"name":"one","creationTimestamp":"2026-01-01T00:00:00Z"},"spec":{"name":"Project One"}})).unwrap();
         let project = Project::from(object);
         assert_eq!(project.created_at.as_deref(), Some("2026-01-01T00:00:00Z"));
-        assert!(project.agent_namespaces.is_empty());
+        assert_eq!(project.name, "one");
+        let object: KubeProject = serde_json::from_value(json!({"metadata":{"name":"one","uid":"internal"},"spec":{"name":"Project One","agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}})).unwrap();
+        let response = serde_json::to_value(Project::from(object)).unwrap();
+        assert_eq!(
+            response,
+            json!({"name":"one","displayName":"Project One","createdAt":null,"agentNamespaces":[{"name":"worker"}]})
+        );
     }
 
+    #[test]
+    fn readiness_is_translated_without_assuming_health() {
+        assert_eq!(
+            health(&json!({"status":{"conditions":[{"type":"Ready","status":"True"}]}})),
+            Health::Healthy
+        );
+        assert_eq!(
+            health(&json!({"status":{"conditions":[{"type":"Ready","status":"False"}]}})),
+            Health::Unhealthy
+        );
+        assert_eq!(
+            health(&json!({"status":{"conditions":[{"type":"Ready","status":"Unknown"}]}})),
+            Health::Unknown
+        );
+        assert_eq!(health(&json!({})), Health::Unknown);
+        assert_eq!(
+            health(
+                &json!({"metadata":{"deletionTimestamp":"now"},"status":{"conditions":[{"type":"Ready","status":"True"}]}})
+            ),
+            Health::Unhealthy
+        );
+    }
+    #[tokio::test]
+    async fn agent_namespace_route_uses_domain_contract() {
+        let response = request(router(false), "/api/projects/one/agent-namespaces/worker").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            json!({"name":"worker","agents":[],"services":null})
+        );
+        assert_eq!(
+            request(router(false), "/api/projects/one/agent-namespaces/missing")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    #[tokio::test]
+    async fn reads_only_declared_owned_members() {
+        use axum::extract::State;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let conflict = Arc::new(AtomicBool::new(false));
+        async fn project() -> Json<serde_json::Value> {
+            Json(
+                json!({"metadata":{"name":"one","uid":"uid"},"spec":{"name":"One","agentNamespaces":[{"name":"worker"}]}}),
+            )
+        }
+        async fn namespace(
+            State(conflict): State<Arc<AtomicBool>>,
+            Path(name): Path<String>,
+        ) -> Json<serde_json::Value> {
+            let owner = if name.ends_with("--services") && conflict.load(Ordering::SeqCst) {
+                "other"
+            } else {
+                "uid"
+            };
+            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":owner}}}))
+        }
+        async fn pods() -> Json<serde_json::Value> {
+            Json(
+                json!({"items":[{"metadata":{"name":"member"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}],"metadata":{}}),
+            )
+        }
+        let server = Router::new()
+            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
+            .route("/api/v1/namespaces/{name}", get(namespace))
+            .route("/api/v1/namespaces/{name}/pods", get(pods))
+            .with_state(conflict.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        let client = reqwest::Client::new();
+        let NamespaceLookup::Found(details) =
+            get_namespace_details(&client, &base, "token", "one", "worker")
+                .await
+                .unwrap()
+        else {
+            panic!("expected details")
+        };
+        assert_eq!(details.agents.unwrap()[0].health, Health::Healthy);
+        assert_eq!(details.services.unwrap()[0].name, "member");
+        conflict.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            get_namespace_details(&client, &base, "token", "one", "worker")
+                .await
+                .unwrap(),
+            NamespaceLookup::OwnershipConflict
+        ));
+        assert!(matches!(
+            get_namespace_details(&client, &base, "token", "one", "other")
+                .await
+                .unwrap(),
+            NamespaceLookup::NotFound
+        ));
+        task.abort();
+    }
     #[tokio::test]
     async fn kubernetes_client_reads_all_pages_and_handles_missing_projects() {
         use axum::{extract::Query, http::HeaderMap};
@@ -616,86 +637,6 @@ mod tests {
                 .name,
             "one"
         );
-        task.abort();
-    }
-
-    #[tokio::test]
-    async fn reads_pods_only_from_namespaces_owned_by_the_project() {
-        use axum::extract::State;
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        #[derive(Clone, Default)]
-        struct FakeCluster {
-            conflict: Arc<AtomicBool>,
-            service_lists: Arc<AtomicUsize>,
-        }
-        async fn project() -> Json<serde_json::Value> {
-            Json(
-                json!({"metadata":{"name":"one","uid":"project-uid"},"spec":{"name":"One","agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}}),
-            )
-        }
-        async fn namespace(
-            State(cluster): State<FakeCluster>,
-            Path(name): Path<String>,
-        ) -> Json<serde_json::Value> {
-            let owner = if name.ends_with("--services") && cluster.conflict.load(Ordering::SeqCst) {
-                "other"
-            } else {
-                "project-uid"
-            };
-            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":owner}}}))
-        }
-        async fn pods(
-            State(cluster): State<FakeCluster>,
-            Path(name): Path<String>,
-        ) -> Json<serde_json::Value> {
-            if name.ends_with("--services") {
-                cluster.service_lists.fetch_add(1, Ordering::SeqCst);
-            }
-            Json(
-                json!({"metadata":{},"items":[{"metadata":{"name":"test-pod"},"spec":{"containers":[{},{}]},"status":{"phase":"Running","containerStatuses":[{"ready":true,"restartCount":2},{"ready":false,"restartCount":1,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}),
-            )
-        }
-        let cluster = FakeCluster::default();
-        let server = Router::new()
-            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
-            .route("/api/v1/namespaces/{name}", get(namespace))
-            .route("/api/v1/namespaces/{name}/pods", get(pods))
-            .with_state(cluster.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
-        let client = reqwest::Client::new();
-        let result = get_agent_pods(&client, &base, "test", "one", "worker")
-            .await
-            .unwrap();
-        let PodLookup::Found(result) = result else {
-            panic!("expected pods")
-        };
-        assert_eq!(result.agent.namespace, "one--worker");
-        assert_eq!(result.services.namespace, "one--worker--services");
-        assert_eq!(result.agent.pods[0].phase, "Running");
-        assert_eq!(
-            result.agent.pods[0].reason.as_deref(),
-            Some("CrashLoopBackOff")
-        );
-        assert_eq!(result.agent.pods[0].ready_containers, 1);
-        assert_eq!(result.agent.pods[0].total_containers, 2);
-        assert_eq!(result.agent.pods[0].restarts, 3);
-        assert_eq!(cluster.service_lists.load(Ordering::SeqCst), 1);
-        cluster.conflict.store(true, Ordering::SeqCst);
-        assert!(matches!(
-            get_agent_pods(&client, &base, "test", "one", "worker")
-                .await
-                .unwrap(),
-            PodLookup::OwnershipConflict
-        ));
-        assert_eq!(cluster.service_lists.load(Ordering::SeqCst), 1);
-        assert!(matches!(
-            get_agent_pods(&client, &base, "test", "one", "other")
-                .await
-                .unwrap(),
-            PodLookup::NotFound
-        ));
         task.abort();
     }
 }
