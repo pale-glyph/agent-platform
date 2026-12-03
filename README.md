@@ -129,11 +129,10 @@ The Kubernetes version is specified to use Rust for its platform services and
 controllers. The Project controller is implemented in Rust. See the
 [Kubernetes version specification](docs/kubernetes-version-specification.md).
 
-The initial namespaced `Project` custom resource definition is in
+The cluster-scoped `Project` custom resource definition is in
 `k8s/crds/project-crd.yaml`, with an example in `k8s/crds/examples/project-example.yaml`. Install
 the definition with `kubectl apply -f k8s/crds/project-crd.yaml`, then create the
-example with `kubectl apply -f k8s/crds/examples/project-example.yaml`. Set the example's
-namespace to the intended namespace before applying it.
+example with `kubectl apply -f k8s/crds/examples/project-example.yaml`.
 
 Projects use the `paleglyph.com/v1alpha1` API group. If the earlier
 `agentplatform.io` CRD and controller were deployed, delete its Projects and
@@ -141,7 +140,7 @@ wait for their old controller to finish namespace cleanup before removing the
 old controller and CRD. Changing the API group does not migrate those Projects
 or their finalizers and ownership labels.
 
-`metadata.name` identifies the Kubernetes object within its namespace;
+`metadata.name` identifies the Kubernetes object across the cluster;
 `spec.name` is the project display name and must contain a non-whitespace
 character and be at most 200 characters. The controller uses `metadata.name`,
 not the display name, to name namespaces. There is no synchronization with the
@@ -187,25 +186,38 @@ For a host build, install the Rust toolchain and run `cargo build --locked
 VS Code recommends the rust-analyzer extension and is configured to load the
 controller's Cargo project when the repository root is opened.
 
-When upgrading from the C# controller, use the same deployment and replace its
-image with the Rust image. The deployment uses a single replica and the Recreate
-strategy; wait for the old controller to stop before starting any separately
-managed Rust controller. Both implementations use the same Project finalizer
-and ownership labels, so existing managed resources remain under reconciliation.
+Kubernetes does not permit changing a CRD's scope in place. An existing namespaced
+`projects.paleglyph.com` CRD cannot be upgraded with `kubectl apply`; replacing it
+deletes its custom resources, and normal Project deletion also deletes managed
+namespaces and their contents. Back up Projects and workload data and plan a
+separate migration before replacing the CRD. Recreated Projects receive new UIDs,
+so their existing managed resources cannot simply be adopted by the controller.
+Projects with the same name in different source namespaces must also be renamed.
+No automatic migration is provided. If creating a Project returns a resource-not-found error,
+check the selected cluster with `kubectl get crd projects.paleglyph.com`. For a
+fresh cluster or after a separately planned migration, install the CRD with
+`kubectl apply -f k8s/crds/project-crd.yaml` and wait with `kubectl wait
+--for=condition=Established --timeout=60s crd/projects.paleglyph.com` before
+creating a Project. If the installed scope is `Namespaced`, do not delete the
+CRD without first addressing the migration and data-loss risks above.
 
 The controller owns namespaces using the Project UID and will not adopt an
-existing namespace or quota. Namespace names are cluster-wide, so Projects in
-different Kubernetes namespaces must not generate the same names. Removing an
+existing namespace or quota. Project names and generated namespace names are
+cluster-wide and must be unique. Removing an
 entry deletes its agent and services namespaces and everything in them. Deleting a Project
-deletes all its managed namespaces and their contents; a finalizer waits for
-deletion to finish. Keep the controller running while deleting Projects. Errors
+deletes all its managed namespaces and their contents. The controller first deletes
+its owned service Deployments and Services, including when a namespace is already
+terminating; a finalizer waits for namespace deletion to finish. Kubernetes still
+removes other namespace contents and any remaining finalizers. Keep the controller running while deleting Projects. Errors
 such as name collisions and invalid generated names are logged and retried.
 
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
 `k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
-provides `GET /api/health/live`, `GET /api/health/ready`, and `GET /api/me`.
+provides `GET /api/health/live`, `GET /api/health/ready`, `GET /api/me`,
+`GET /api/projects`, `GET /api/projects/{name}`, and
+`GET /api/projects/{name}/agent-namespaces/{agent}/pods`.
 The health endpoints report process health and do not check PostgreSQL, NATS,
 or Kubernetes. All other routes require a Clerk session token in an
 `Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
@@ -214,8 +226,17 @@ issuer, expiry, not-before time, session ID, and any authorized-party claim.
 It rejects pending sessions. Signing keys are cached for five minutes; a key
 rotation can take up to five minutes to be recognized. Authentication does not
 yet provide administrator or project authorization, which must be implemented
-before adding business operations. The UI uses Clerk sign-in and sign-up and
-calls `/api/me` with the signed-in user's session token. The Kubernetes
+before adding other business operations. Every signed-in user can read all
+Kubernetes `Project` resources across the cluster, including their display
+names and agent namespace resource limits. These resources
+are separate from platform projects in PostgreSQL; there is no synchronization.
+The API uses a dedicated service account with read-only Project, namespace, and
+pod permissions. It reads pod status only from the agent and services namespaces
+declared by the Project and checks their Project UID ownership labels. Selecting
+an agent namespace in the UI shows pod phase, ready containers, and restart counts
+for both namespaces; use Refresh to retrieve current status. Missing namespaces
+are shown explicitly. The UI uses Clerk sign-in and sign-up and calls the API
+with the signed-in user's session token. The Kubernetes
 application is separate from the existing .NET API and Next.js administration
 application.
 

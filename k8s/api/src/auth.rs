@@ -274,7 +274,13 @@ mod tests {
                 StatusCode::OK
             );
         }
-        for path in ["/api/me", "/api/unknown"] {
+        for path in [
+            "/api/me",
+            "/api/unknown",
+            "/api/projects",
+            "/api/projects/default/one",
+            "/api/projects/default/one/agent-namespaces/worker/pods",
+        ] {
             assert_eq!(
                 router
                     .clone()

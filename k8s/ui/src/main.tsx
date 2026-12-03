@@ -2,6 +2,8 @@ import { ClerkProvider, Show, SignInButton, SignUpButton, UserButton, useAuth } 
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router'
+import { AgentNamespaceDetails, ProjectDetails, Projects } from './projects'
+import { Breadcrumbs } from './breadcrumbs'
 import './style.css'
 
 function Overview() {
@@ -33,44 +35,45 @@ function Overview() {
 
   return (
     <section aria-labelledby="overview-title">
-      <p className="text-sm font-semibold uppercase tracking-widest text-indigo-700">Kubernetes</p>
-      <h1 id="overview-title" className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Platform overview</h1>
-      <p className="mt-3 max-w-2xl text-slate-600">The Kubernetes administration application is being built.</p>
-      <div className="mt-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="font-semibold text-slate-900">API status</h2>
-        <p role="status" aria-live="polite" className="mt-2 text-sm text-slate-600">{status}</p>
+      <Breadcrumbs items={[{ label: 'Overview' }]} />
+      <p className="text-sm font-semibold uppercase tracking-widest text-[#95e8b4]">Kubernetes</p>
+      <h1 id="overview-title" className="mt-2 text-3xl font-semibold tracking-tight">Platform overview</h1>
+      <p className="mt-3 max-w-2xl text-[#c0cbd8]">The Kubernetes administration application is being built.</p>
+      <div className="mt-8 rounded-xl border border-[#334155] bg-[#1e293b] p-6 shadow-sm">
+        <h2 className="font-semibold text-[#e2e8f0]">API status</h2>
+        <p role="status" aria-live="polite" className="mt-2 text-sm text-[#c0cbd8]">{status}</p>
       </div>
     </section>
   )
 }
 
 function NotFound() {
-  return <section><h1 className="text-3xl font-semibold">Page not found</h1><Link className="mt-4 inline-block text-indigo-700 underline" to="/">Return to overview</Link></section>
+  return <section><Breadcrumbs items={[{ label: 'Page not found' }]} /><h1 className="text-3xl font-semibold">Page not found</h1><Link className="mt-4 inline-block text-[#95e8b4] underline" to="/">Return to overview</Link></section>
 }
 
 function App() {
   const { isLoaded } = useAuth()
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-[#0f172a] text-[#e2e8f0]">
+      <header className="border-b border-[#334155] bg-[#1e293b]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-5">
-          <Link to="/" className="font-bold tracking-tight">Agent Platform</Link>
+          <Link to="/" className="brand font-bold tracking-tight"><span className="brand-mark" aria-hidden="true">AP</span>Agent Platform</Link>
           <div className="flex items-center gap-4">
             <Show when="signed-in">
-              <nav aria-label="Main navigation"><NavLink to="/" end className="rounded px-3 py-2 text-sm font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Overview</NavLink></nav>
+              <nav aria-label="Main navigation"><NavLink to="/" end className="rounded px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Overview</NavLink><NavLink to="/projects" className="rounded px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Projects</NavLink></nav>
               <UserButton />
             </Show>
             <Show when="signed-out">
-              <SignInButton mode="modal"><button className="rounded px-3 py-2 text-sm font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Sign in</button></SignInButton>
-              <SignUpButton mode="modal"><button className="rounded bg-indigo-700 px-3 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Sign up</button></SignUpButton>
+              <SignInButton mode="modal"><button className="rounded px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign in</button></SignInButton>
+              <SignUpButton mode="modal"><button className="rounded bg-[#95e8b4] px-3 py-2 text-sm font-medium text-[#102218] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign up</button></SignUpButton>
             </Show>
           </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-12">
         {!isLoaded ? <p role="status">Loading authentication…</p> : <>
-          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="*" element={<NotFound />} /></Routes></Show>
-          <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-slate-600">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="mt-6 rounded bg-indigo-700 px-4 py-2 font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Sign in</button></SignInButton></section></Show>
+          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:name" element={<ProjectDetails />} /><Route path="/projects/:name/agent-namespaces/:agent" element={<AgentNamespaceDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
+          <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-[#c0cbd8]">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="mt-6 rounded bg-[#95e8b4] px-4 py-2 font-medium text-[#102218] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign in</button></SignInButton></section></Show>
         </>}
       </main>
     </div>
