@@ -123,25 +123,23 @@ The application-facing thread API, exposed locally at `http://localhost:8081`, r
 - `GET /api/projects/{projectId}/agent-threads/`
 - `DELETE /api/projects/{projectId}/agent-threads/{threadId}`
 
-## Kubernetes Project resource
+## Kubernetes Agency resource
 
 The Kubernetes version is specified to use Rust for its platform services and
-controllers. The Project controller is implemented in Rust. See the
+controllers. The Agency controller is implemented in Rust. See the
 [Kubernetes version specification](docs/kubernetes-version-specification.md).
 
-The cluster-scoped `Project` custom resource definition is in
-`k8s/crds/project-crd.yaml`, with an example in `k8s/crds/examples/project-example.yaml`. Install
-the definition with `kubectl apply -f k8s/crds/project-crd.yaml`, then create the
-example with `kubectl apply -f k8s/crds/examples/project-example.yaml`.
+The cluster-scoped `Agency` custom resource definition is in
+`k8s/crds/agency-crd.yaml`, with an example in `k8s/crds/examples/agency-example.yaml`. Install
+the definition with `kubectl apply -f k8s/crds/agency-crd.yaml`, then create the
+example with `kubectl apply -f k8s/crds/examples/agency-example.yaml`.
 
-Projects use the `paleglyph.com/v1alpha1` API group. If the earlier
-`agentplatform.io` CRD and controller were deployed, delete its Projects and
-wait for their old controller to finish namespace cleanup before removing the
-old controller and CRD. Changing the API group does not migrate those Projects
-or their finalizers and ownership labels.
+Agencies use the `paleglyph.com/v1alpha1` API group. An Agency is a new
+resource kind; Kubernetes does not rename existing Project resources or retain
+their UIDs automatically.
 
 `metadata.name` identifies the Kubernetes object across the cluster;
-`spec.name` is the project display name and must contain a non-whitespace
+`spec.name` is the agency display name and must contain a non-whitespace
 character and be at most 200 characters. The controller uses `metadata.name`,
 not the display name, to name namespaces. There is no synchronization with the
 platform API or PostgreSQL; PostgreSQL remains authoritative for platform projects.
@@ -149,7 +147,7 @@ platform API or PostgreSQL; PostgreSQL remains authoritative for platform projec
 The optional `spec.agentNamespaces` array describes agent namespaces by their
 Kubernetes namespace name. Each entry requires `resourceLimits.cpu` and
 `resourceLimits.memory` as strings using Kubernetes quantity notation, such
-as `"2"` and `4Gi`. The controller creates a project namespace named
+as `"2"` and `4Gi`. The controller creates an agency namespace named
 `<metadata.name>`, an agent namespace named `<metadata.name>--<agent namespace name>`,
 and a partner namespace named `<metadata.name>--<agent namespace name>--services`
 for each entry. All generated names must be unique valid DNS labels of at most
@@ -175,75 +173,78 @@ The Squid configuration is stored in the `squid-config` ConfigMap. The
 controller restores its managed resources if they are changed or deleted.
 The cluster must be able to pull the Squid and placeholder images.
 On upgrade, the controller removes the previous `squid-reverse-proxy`
-Deployment and Service when they belong to the Project. Clients using that
+Deployment and Service when they belong to the Agency. Clients using that
 Service's DNS name must switch to `squid-proxy`.
 
 Build the controller image from the repository root with
-`docker build -f k8s/controllers/project-controller/Dockerfile -t agent-platform-project-controller:latest .`.
+`docker build -f k8s/controllers/agency-controller/Dockerfile -t agent-platform-agency-controller:latest .`.
 Make that image available to the cluster (or change the image in the deployment),
-then install it with `kubectl apply -f k8s/controllers/project-controller/deployment.yaml`.
+then install it with `kubectl apply -f k8s/controllers/agency-controller/deployment.yaml`.
 The controller runs in-cluster and reconciles every 10 seconds. Run one replica;
 leader election is not implemented.
 
 Run the controller's simulated API checks with
-`cargo test --locked --manifest-path k8s/controllers/project-controller/Cargo.toml`.
+`cargo test --locked --manifest-path k8s/controllers/agency-controller/Cargo.toml`.
 For a host build, install the Rust toolchain and run `cargo build --locked
---manifest-path k8s/controllers/project-controller/Cargo.toml`.
+--manifest-path k8s/controllers/agency-controller/Cargo.toml`.
 VS Code recommends the rust-analyzer extension and is configured to load the
 controller's Cargo project when the repository root is opened.
 
-Kubernetes does not permit changing a CRD's scope in place. An existing namespaced
-`projects.paleglyph.com` CRD cannot be upgraded with `kubectl apply`; replacing it
-deletes its custom resources, and normal Project deletion also deletes managed
-namespaces and their contents. Back up Projects and workload data and plan a
-separate migration before replacing the CRD. Recreated Projects receive new UIDs,
-so their existing managed resources cannot simply be adopted by the controller.
-Projects with the same name in different source namespaces must also be renamed.
-No automatic migration is provided. If creating a Project returns a resource-not-found error,
-check the selected cluster with `kubectl get crd projects.paleglyph.com`. For a
-fresh cluster or after a separately planned migration, install the CRD with
-`kubectl apply -f k8s/crds/project-crd.yaml` and wait with `kubectl wait
---for=condition=Established --timeout=60s crd/projects.paleglyph.com` before
-creating a Project. If the installed scope is `Namespaced`, do not delete the
-CRD without first addressing the migration and data-loss risks above.
+**Migration from Kubernetes Projects:** This is a breaking change. The new
+`agencies.paleglyph.com` CRD, `/api/agencies` routes, agency controller, and
+`paleglyph.com/agency-uid` ownership labels do not automatically migrate old
+`projects.paleglyph.com` objects, `/api/projects` clients, or managed resources.
+`run.sh` refuses to start while the old Project CRD exists. Do not delete a
+Project or its CRD to bypass this check: the old finalizer deletes managed
+namespaces and their contents, including role, LLM, and Secret resources.
 
-The controller owns namespaces using the Project UID and will not adopt an
-existing namespace or quota. Project names and generated namespace names are
+Before upgrading an existing installation, back up Project specs, roles, LLMs,
+Secrets, persistent volumes, and other workload data using your established
+backup process. Plan and test restoration to newly provisioned Agency namespaces;
+new Agencies have new UIDs and cannot adopt namespaces and workloads owned by
+Projects. Project and Agency controllers must not concurrently manage the same
+namespaces. After a verified backup and an explicitly planned migration or reset,
+retire the old resources and controller and remove the old CRD; only then deploy
+the Agency CRD and controller and restore the saved data. No automatic in-place
+or lossless migration is provided.
+
+The controller owns namespaces using the Agency UID and will not adopt an
+existing namespace or quota. Agency names and generated namespace names are
 cluster-wide and must be unique. Removing an
-entry deletes its agent and services namespaces and everything in them. Deleting a Project
+entry deletes its agent and services namespaces and everything in them. Deleting an Agency
 deletes all its managed namespaces and their contents. The controller first deletes
 its owned service Deployments and Services, including when a namespace is already
 terminating; a finalizer waits for namespace deletion to finish. Kubernetes still
-removes other namespace contents and any remaining finalizers. Keep the controller running while deleting Projects. Errors
+removes other namespace contents and any remaining finalizers. Keep the controller running while deleting Agencies. Errors
 such as name collisions and invalid generated names are logged and retried.
 
 ## Kubernetes AgentRole resource
 
-The namespace-scoped `AgentRole` CRD is defined alongside the project controller
+The namespace-scoped `AgentRole` CRD is defined alongside the agency controller
 in `k8s/crds/agent-role-crd.yaml`. Install it with
 `kubectl apply -f k8s/crds/agent-role-crd.yaml` and wait for it with
 `kubectl wait --for=condition=Established --timeout=60s crd/agentroles.paleglyph.com`.
-`run.sh` installs the Project, AgentRole, and Llm CRDs.
+`run.sh` installs the Agency, AgentRole, and Llm CRDs.
 
 An AgentRole describes an AI agent's role through required nonblank `spec.role`,
 `spec.roleDescription`, and `spec.systemPrompt` fields. Create it in the
-project namespace (named after the Project's `metadata.name`) after the project
+agency namespace (named after the Agency's `metadata.name`) after the agency
 controller has provisioned that namespace. The example in
-`k8s/crds/examples/agent-role-example.yaml` targets `example-project`; adjust
-its namespace to your project before applying it. Roles in different project
+`k8s/crds/examples/agent-role-example.yaml` targets `example-agency`; adjust
+its namespace to your agency before applying it. Roles in different agency
 namespaces are independent. Kubernetes namespace RBAC controls access to these
 resources; the CRD itself can also be created in other namespaces. Deleting a
-project also deletes the roles in its project namespace.
+agency also deletes the roles in its agency namespace.
 
-The project workspace has sidebar navigation for its overview, agent namespaces,
+The agency workspace has sidebar navigation for its overview, agent namespaces,
 agent roles, and LLMs. The agent roles page can list, create, edit, and delete
 roles through the API.
-The API exposes `GET` and `POST /api/projects/{project}/roles` and
-`PATCH` and `DELETE /api/projects/{project}/roles/{name}`.
-All signed-in users can read and manage roles across all projects. This is the
-current administrator model; project-level authorization is not implemented.
+The API exposes `GET` and `POST /api/agencies/{agency}/roles` and
+`PATCH` and `DELETE /api/agencies/{agency}/roles/{name}`.
+All signed-in users can read and manage roles across all agencies. This is the
+current administrator model; agency-level authorization is not implemented.
 Updates
-and deletes reject stale versions. The API checks project namespace ownership
+and deletes reject stale versions. The API checks agency namespace ownership
 before accessing roles; the API's Kubernetes service account has read and write
 permissions on AgentRole resources. Role values, including prompts, are stored
 in Kubernetes and should not contain credentials.
@@ -255,32 +256,45 @@ version. Do not include credentials or provider keys in role definitions.
 
 ## Kubernetes LLM resource
 
-An `Llm` in a project's namespace defines a display name, an HTTPS endpoint,
+An `Llm` in an agency's namespace defines a display name, an HTTPS endpoint,
 a nonempty set of model names, a default model from that set, and a reference
-to a credential Secret and key in the same project namespace. Install
+to a credential Secret and key in the same agency namespace. Install
 `k8s/crds/llm-crd.yaml` or use `run.sh`; the example is in
-`k8s/crds/examples/llm-example.yaml`. The project page supports listing, creating,
-editing, and deleting LLMs through `/api/projects/{project}/llms`. All signed-in
+`k8s/crds/examples/llm-example.yaml`. The agency page supports listing, creating,
+editing, and deleting LLMs through `/api/agencies/{agency}/llms`. All signed-in
 users can manage LLMs under the current administrator model. Updates and deletes
 reject stale versions; deletion does not delete the referenced Secret.
 
-Credentials must already be provisioned in the project namespace using your
-cluster's secret-management process. Only the Secret name and key are saved in
-the LLM resource; the UI and API never accept or retrieve credential values and
-do not verify that the reference exists. Restrict Kubernetes Secret access and
-configure encryption at rest as appropriate for the cluster. Do not put secrets
-in endpoint URLs. URLs must use HTTPS and cannot contain user information,
-query parameters, or fragments. Creating an LLM does not contact its provider,
-create an agent version, or configure outbound network permissions; actual LLM
-execution and credential consumption are not implemented by this resource.
+The UI accepts a provider API key when creating an LLM and allows an optional
+replacement when editing it. The API creates an immutable Kubernetes Secret in
+the agency namespace using a generated name based on the LLM ID, and saves only
+its name and key in the LLM resource. Responses report whether a reference is
+configured without returning the reference or the API key. An edit without a new
+key preserves the current reference. Existing external Secret references remain
+supported by the API.
+
+A rotation creates a new Secret before updating the LLM, so an unsuccessful or
+concurrent update cannot overwrite a key already in use. Old Secrets, and any
+unreferenced Secrets left by failed operations, are retained; deletion of an LLM
+does not delete its Secrets. Operators should clean up unreferenced Secrets only
+after verifying that no consumers need them. Deleting an agency removes its
+namespace and its Secrets. The API service account has permission to create
+Secrets, but not to read or list them. Restrict Kubernetes Secret access,
+configure encryption at rest and transport security for the cluster and UI, and
+avoid recording request bodies in proxies or audit logs. Kubernetes Secrets are
+not encrypted at rest by default on all clusters. Do not put secrets in endpoint
+URLs. URLs must use HTTPS and cannot contain user information, query parameters,
+or fragments. Creating an LLM does not contact its provider, create an agent
+version, or configure outbound network permissions; actual LLM execution and
+credential consumption are not implemented by this resource.
 
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
 `k8s/services/api` and a React, React Router, and Tailwind UI in `k8s/services/ui`. The API
 provides `GET /api/health/live`, `GET /api/health/ready`, `GET /api/me`,
-`GET /api/projects`, `GET /api/projects/{name}`, and
-`GET /api/projects/{project}/agent-namespaces/{name}`.
+`GET /api/agencies`, `GET /api/agencies/{name}`, and
+`GET /api/agencies/{agency}/agent-namespaces/{name}`.
 The health endpoints report process health and do not check PostgreSQL, NATS,
 or Kubernetes. All other routes require a Clerk session token in an
 `Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
@@ -288,16 +302,17 @@ API verifies RS256 signatures against the configured Clerk issuer's JWKS, the
 issuer, expiry, not-before time, session ID, and any authorized-party claim.
 It rejects pending sessions. Signing keys are cached for five minutes; a key
 rotation can take up to five minutes to be recognized. Authentication does not
-yet provide project authorization; every signed-in user is currently treated as
+yet provide agency authorization; every signed-in user is currently treated as
 an administrator. Other business operations require an authorization design. Every signed-in user can read all
-Project records, including their identifiers, display names, and creation times.
-The API currently reads Kubernetes Project resources; these are separate from
+Agency records, including their identifiers, display names, and creation times.
+The API currently reads Kubernetes Agency resources; these are separate from
 platform projects in PostgreSQL and are not synchronized. Agent information is
 available as agent namespaces, agents, and services. The API uses readiness
 conditions to report healthy, unhealthy, or unknown; missing readiness information
 is unknown. Missing backing resources return unavailable lists rather than empty
 ones. The API checks ownership before reading each backing namespace and uses a
-dedicated service account with read-only Project, namespace, and pod permissions and AgentRole and Llm write permissions.
+dedicated service account with read-only Agency, namespace, and pod permissions,
+AgentRole and Llm write permissions, and permission to create Secrets.
 The UI uses Clerk sign-in and sign-up and calls the API with the signed-in user's
 session token. The Kubernetes application is separate from the existing .NET API and Next.js administration
 application.
@@ -344,7 +359,7 @@ Make both images available to the cluster nodes or update the manifest with
 registry image references before applying it. Open
 `http://localhost:8080` after port forwarding. The UI container proxies
 same-origin `/api/` requests to the API Service. The Services are cluster-internal;
-`run.sh` also applies the ingress described below. All signed-in users can manage roles across projects; project-level
+`run.sh` also applies the ingress described below. All signed-in users can manage roles across agencies; agency-level
 authorization is not yet implemented. The ConfigMap contains public configuration, not the Clerk
 secret key. The UI reads the publishable key at container startup, not build time.
 Restart the API and UI deployments after changing the ConfigMap so new values
@@ -432,7 +447,7 @@ Existing ConfigMaps must be updated with the `publishable-key` field as shown
 above. The script checks that the ConfigMap and publishable key exist before
 starting Compose services.
 
-Build and start the Compose services, then build and import the Project
+Build and start the Compose services, then build and import the Agency
 controller, Kubernetes API, and UI images into local K3s and deploy the CRD,
 controller, application, and ingress:
 
@@ -442,7 +457,7 @@ docker compose ps
 ```
 
 `run.sh` deploys to the cluster selected by the current `kubectl` context; it
-does not create the example Project. The images are imported only into the local
+does not create the example Agency. The images are imported only into the local
 K3s node, so multi-node clusters need a registry or image distribution to every
 eligible node. The script waits for the CRD and all three deployment rollouts
 and exits with an error if any fails. Compose services may already be running if a

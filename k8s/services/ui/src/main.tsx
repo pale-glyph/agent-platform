@@ -2,7 +2,7 @@ import { ClerkProvider, Show, SignInButton, useAuth } from '@clerk/react'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
-import { AgentNamespaceDetails, ProjectDetails, ProjectSection, Projects } from './projects'
+import { AgentNamespaceDetails, AgencyDetails, AgencySection, Agencies } from './agencies'
 import { Breadcrumbs } from './breadcrumbs'
 import { Shell } from './shell'
 import './style.css'
@@ -39,9 +39,9 @@ function Overview() {
       <Breadcrumbs items={[{ label: 'Overview' }]} />
       <p className="text-sm font-semibold uppercase tracking-widest text-[#95e8b4]">Workspace</p>
       <h1 id="overview-title" className="mt-2 text-3xl font-semibold tracking-tight">Platform overview</h1>
-      <p className="mt-3 max-w-2xl text-[#c0cbd8]">Manage projects and agents from your workspace.</p>
+      <p className="mt-3 max-w-2xl text-[#c0cbd8]">Manage agencies and agents from your workspace.</p>
       <div className="overview-grid">
-        <Link to="/projects" className="overview-card"><span className="overview-card-icon" aria-hidden="true">▦</span><strong>Projects</strong><span>Open a project to manage its agents, roles, and LLMs.</span><span className="overview-card-action">View projects →</span></Link>
+        <Link to="/agencies" className="overview-card"><span className="overview-card-icon" aria-hidden="true">▦</span><strong>Agencies</strong><span>Open an agency to manage its agents, roles, and LLMs.</span><span className="overview-card-action">View agencies →</span></Link>
         <div className="overview-card"><span className="overview-card-icon" aria-hidden="true">◉</span><strong>API status</strong><span role="status" aria-live="polite">{status}</span></div>
       </div>
     </section>
@@ -59,12 +59,12 @@ function App() {
       {!isLoaded ? <p role="status">Loading authentication…</p> : <>
         <Show when="signed-in"><Routes>
           <Route path="/" element={<Overview />} />
-          <Route path="/projects" element={<Projects />} />
-          <Route path="/projects/:name" element={<ProjectDetails />} />
-          <Route path="/projects/:name/roles" element={<ProjectSection section="roles" />} />
-          <Route path="/projects/:name/llms" element={<ProjectSection section="llms" />} />
-          <Route path="/projects/:name/agent-namespaces" element={<ProjectSection section="agent-namespaces" />} />
-          <Route path="/projects/:name/agent-namespaces/:agentNamespace" element={<AgentNamespaceDetails />} />
+          <Route path="/agencies" element={<Agencies />} />
+          <Route path="/agencies/:name" element={<AgencyDetails />} />
+          <Route path="/agencies/:name/roles" element={<AgencySection section="roles" />} />
+          <Route path="/agencies/:name/llms" element={<AgencySection section="llms" />} />
+          <Route path="/agencies/:name/agent-namespaces" element={<AgencySection section="agent-namespaces" />} />
+          <Route path="/agencies/:name/agent-namespaces/:agentNamespace" element={<AgentNamespaceDetails />} />
           <Route path="*" element={<NotFound />} />
         </Routes></Show>
         <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-slate-300">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="auth-button mt-6">Sign in</button></SignInButton></section></Show>

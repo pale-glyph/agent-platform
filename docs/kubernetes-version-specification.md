@@ -4,7 +4,7 @@
 
 The Kubernetes version of Agent Platform will implement its backend platform services, workers, and Kubernetes controllers in Rust. Its administration UI uses React, React Router, Tailwind, and TypeScript; the existing .NET deployment retains its Next.js administration UI. PostgreSQL and NATS JetStream remain the durable store and messaging infrastructure. This is a target architecture, not a claim that the full Rust version has been implemented.
 
-The existing Compose application and its .NET services remain the current implementation. The Kubernetes Project controller is implemented in Rust; its build, deployment, and test commands are documented in the [README](../README.md#kubernetes-project-resource). The Rust API verifies Clerk session tokens and exposes read-only Kubernetes Project data to all signed-in users; the React Router/Tailwind UI lists and displays those resources. Platform business operations and finer-grained authorization remain planned; see [Kubernetes API and UI](../README.md#kubernetes-api-and-ui). The separate knowledge-base specification describes its current .NET design; any Kubernetes Rust implementation must preserve its documented service contracts and behavior.
+The existing Compose application and its .NET services remain the current implementation. The Kubernetes Agency controller is implemented in Rust; its build, deployment, and test commands are documented in the [README](../README.md#kubernetes-agency-resource). The Rust API verifies Clerk session tokens and exposes Kubernetes Agency data to all signed-in users; the React Router/Tailwind UI lists and displays those resources. Platform business operations and finer-grained authorization remain planned; see [Kubernetes API and UI](../README.md#kubernetes-api-and-ui). The separate knowledge-base specification describes its current .NET design; any Kubernetes Rust implementation must preserve its documented service contracts and behavior.
 
 ## Platform requirements
 
@@ -17,9 +17,9 @@ The existing Compose application and its .NET services remain the current implem
 
 ## Kubernetes controller transition
 
-The Rust Project controller preserves the existing `paleglyph.com/v1alpha1` Project resource contract and reconciliation behavior documented in the README, including ownership checks, namespace and quota management, managed services, deletion finalizers, and retry behavior. It must not silently adopt resources owned by another Project. It must handle repeated reconciliation safely and preserve the current separation between Kubernetes Projects and platform projects in PostgreSQL unless an explicit synchronization design is introduced.
+The Rust Agency controller reconciles the cluster-scoped `paleglyph.com/v1alpha1` Agency resource, including ownership checks, namespace and quota management, managed services, deletion finalizers, and retry behavior. It must not silently adopt resources owned by another Agency. It handles repeated reconciliation safely and keeps Kubernetes Agencies separate from platform projects in PostgreSQL until an explicit synchronization design is introduced.
 
-The Rust controller uses the same finalizer and ownership labels as its C# predecessor. The deployment's single replica and Recreate strategy prevent overlap during its normal rollout. Operators must stop any separately managed old controller before starting the Rust controller; leader election is not implemented.
+Agency replaces the previous Kubernetes Project kind and uses separate UID ownership labels and a finalizer. Existing Projects and their managed resources require a planned migration or reset; no automatic migration is implemented. The deployment has a single replica and uses the Recreate strategy. Stop any separately managed old controller before starting the Agency controller; leader election is not implemented.
 
 ## Verification
 

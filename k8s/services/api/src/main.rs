@@ -1,6 +1,6 @@
+mod agencies;
 mod auth;
 mod llms;
-mod projects;
 mod roles;
 
 use auth::{ClerkAuth, Identity, require_clerk};
@@ -19,7 +19,7 @@ fn app(auth: ClerkAuth) -> Router {
         .route("/api/health/live", get(health))
         .route("/api/health/ready", get(health))
         .route("/api/me", get(me))
-        .merge(projects::routes(projects::ProjectsState::from_env()))
+        .merge(agencies::routes(agencies::AgenciesState::from_env()))
         .merge(roles::routes(roles::RolesState::from_env()))
         .merge(llms::routes(llms::LlmsState::from_env()))
         .fallback(not_found)

@@ -54,7 +54,7 @@ spec:
                   pattern: '[^[:space:]]'
                 credentialSecretRef:
                   type: object
-                  description: Reference to a key in a Secret in the same project namespace.
+                  description: Reference to a key in a Secret in the same agency namespace.
                   required: [name, key]
                   properties:
                     name:

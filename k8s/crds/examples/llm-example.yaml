@@ -2,7 +2,7 @@ apiVersion: paleglyph.com/v1alpha1
 kind: Llm
 metadata:
   name: example-llm
-  namespace: example-project
+  namespace: example-agency
 spec:
   displayName: Example LLM
   url: https://llm.example.com/v1

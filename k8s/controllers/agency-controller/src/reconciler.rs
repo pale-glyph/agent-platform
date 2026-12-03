@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const FINALIZER: &str = "paleglyph.com/project-namespaces";
-const OWNER: &str = "paleglyph.com/project-uid";
+const FINALIZER: &str = "paleglyph.com/agency-namespaces";
+const OWNER: &str = "paleglyph.com/agency-uid";
 const POD_ROLE: &str = "paleglyph.com/workload-role";
 const QUOTA: &str = "agent-platform-limits";
 const SQUID_CONFIG: &str = "http_port 3128\nhttp_access deny all\nvisible_hostname squid\n";
@@ -43,8 +43,8 @@ async fn get_required(api: &impl Api, path: &str) -> Result<Value> {
         .await?
         .ok_or_else(|| format!("Missing response for {path}").into())
 }
-async fn finalizers(api: &impl Api, path: &str, project: &Value, list: &[String]) -> Result<()> {
-    api.patch(path, json!({"metadata":{"resourceVersion":required(project,"/metadata/resourceVersion")?,"finalizers":list}})).await
+async fn finalizers(api: &impl Api, path: &str, agency: &Value, list: &[String]) -> Result<()> {
+    api.patch(path, json!({"metadata":{"resourceVersion":required(agency,"/metadata/resourceVersion")?,"finalizers":list}})).await
 }
 async fn delete_namespace(api: &impl Api, ns: &Value, uid: &str) -> Result<()> {
     let name = required(ns, "/metadata/name")?;
@@ -99,11 +99,11 @@ impl LowercaseOrDigit for u8 {
     }
 }
 
-pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
-    let name = required(project, "/metadata/name")?;
-    let uid = required(project, "/metadata/uid")?;
-    let path = format!("/apis/paleglyph.com/v1alpha1/projects/{}", enc(name));
-    let mut finals: Vec<String> = project["metadata"]["finalizers"]
+pub async fn reconcile(api: &impl Api, agency: &Value) -> Result<()> {
+    let name = required(agency, "/metadata/name")?;
+    let uid = required(agency, "/metadata/uid")?;
+    let path = format!("/apis/paleglyph.com/v1alpha1/agencies/{}", enc(name));
+    let mut finals: Vec<String> = agency["metadata"]["finalizers"]
         .as_array()
         .map(|a| {
             a.iter()
@@ -112,13 +112,13 @@ pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
                 .collect()
         })
         .unwrap_or_default();
-    let deleting = !project["metadata"]["deletionTimestamp"].is_null();
+    let deleting = !agency["metadata"]["deletionTimestamp"].is_null();
     if deleting && !finals.iter().any(|f| f == FINALIZER) {
         return Ok(());
     }
     if !deleting && !finals.iter().any(|f| f == FINALIZER) {
         finals.push(FINALIZER.into());
-        return finalizers(api, &path, project, &finals).await;
+        return finalizers(api, &path, agency, &finals).await;
     }
     let list = get_required(
         api,
@@ -135,14 +135,14 @@ pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
         }
         if existing.is_empty() {
             finals.retain(|f| f != FINALIZER);
-            finalizers(api, &path, project, &finals).await?;
+            finalizers(api, &path, agency, &finals).await?;
         }
         return Ok(());
     }
     let mut desired = BTreeMap::new();
     desired.insert(name.to_owned(), None);
     let mut services = HashSet::new();
-    if let Some(agents) = project["spec"]["agentNamespaces"].as_array() {
+    if let Some(agents) = agency["spec"]["agentNamespaces"].as_array() {
         for agent in agents {
             let agent_name = required(agent, "/name")?;
             let ns = format!("{name}--{agent_name}");
@@ -182,7 +182,7 @@ pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
                 .await?
             }
             Some(current) if !owned(&current, uid) => {
-                return Err(format!("Namespace '{ns}' is not owned by project UID {uid}").into());
+                return Err(format!("Namespace '{ns}' is not owned by agency UID {uid}").into());
             }
             Some(current) if !current["metadata"]["deletionTimestamp"].is_null() => {
                 return Err(format!("Namespace '{ns}' is terminating").into());
@@ -209,7 +209,7 @@ async fn quota(api: &impl Api, ns: &str, uid: &str, limits: &Value) -> Result<()
     let path = format!("{collection}/{QUOTA}");
     let current = api.get(&path, true).await?;
     if current.as_ref().is_some_and(|v| !owned(v, uid)) {
-        return Err(format!("ResourceQuota in '{ns}' is not owned by this Project").into());
+        return Err(format!("ResourceQuota in '{ns}' is not owned by this Agency").into());
     }
     let hard =
         json!({"limits.cpu":required(limits,"/cpu")?,"limits.memory":required(limits,"/memory")?});
@@ -241,7 +241,7 @@ async fn ensure(api: &impl Api, collection: &str, uid: &str, mut desired: Value)
         Some(current) => {
             if !owned(&current, uid) {
                 return Err(format!(
-                    "{} '{name}' is not owned by project UID {uid}",
+                    "{} '{name}' is not owned by agency UID {uid}",
                     desired["kind"]
                 )
                 .into());

@@ -277,11 +277,11 @@ mod tests {
         for path in [
             "/api/me",
             "/api/unknown",
-            "/api/projects",
-            "/api/projects/default/one",
-            "/api/projects/one",
-            "/api/projects/one/roles",
-            "/api/projects/one/llms",
+            "/api/agencies",
+            "/api/agencies/default/one",
+            "/api/agencies/one",
+            "/api/agencies/one/roles",
+            "/api/agencies/one/llms",
         ] {
             assert_eq!(
                 router
@@ -295,9 +295,9 @@ mod tests {
         }
         for method in ["POST", "PATCH", "DELETE"] {
             let path = if method == "POST" {
-                "/api/projects/one/roles"
+                "/api/agencies/one/roles"
             } else {
-                "/api/projects/one/roles/role"
+                "/api/agencies/one/roles/role"
             };
             let response = router
                 .clone()

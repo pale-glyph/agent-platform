@@ -75,13 +75,13 @@ impl Api for Fake {
         Ok(())
     }
 }
-fn project() -> Value {
-    json!({"metadata":{"name":"sample","uid":"project-uid","resourceVersion":"1","finalizers":[FINALIZER]},"spec":{"agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}})
+fn agency() -> Value {
+    json!({"metadata":{"name":"sample","uid":"agency-uid","resourceVersion":"1","finalizers":[FINALIZER]},"spec":{"agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}})
 }
 #[tokio::test]
 async fn finalizer_provision_repair_and_delete() {
     let api = Fake::default();
-    let mut p = project();
+    let mut p = agency();
     p["metadata"]["finalizers"] = json!([]);
     reconcile(&api, &p).await.unwrap();
     {
@@ -89,11 +89,11 @@ async fn finalizer_provision_repair_and_delete() {
         assert!(s.objects.is_empty());
         assert_eq!(
             s.patches[0].0,
-            "/apis/paleglyph.com/v1alpha1/projects/sample"
+            "/apis/paleglyph.com/v1alpha1/agencies/sample"
         );
         assert_eq!(s.patches[0].1["metadata"]["finalizers"], json!([FINALIZER]));
     }
-    p = project();
+    p = agency();
     reconcile(&api, &p).await.unwrap();
     let patches_before = api.state.lock().unwrap().patches.len();
     reconcile(&api, &p).await.unwrap();
@@ -145,14 +145,14 @@ async fn finalizer_provision_repair_and_delete() {
 #[tokio::test]
 async fn refuses_collisions_and_invalid_names_before_creating() {
     let api = Fake::default();
-    let mut p = project();
+    let mut p = agency();
     p["spec"]["agentNamespaces"]
         .as_array_mut()
         .unwrap()
         .push(json!({"name":"worker--services","resourceLimits":{"cpu":"2","memory":"4Gi"}}));
     assert!(reconcile(&api, &p).await.is_err());
     assert!(api.state.lock().unwrap().objects.is_empty());
-    p = project();
+    p = agency();
     p["spec"]["agentNamespaces"][0]["name"] = "a".repeat(55).into();
     assert!(reconcile(&api, &p).await.is_err());
     assert!(api.state.lock().unwrap().objects.is_empty());
@@ -160,7 +160,7 @@ async fn refuses_collisions_and_invalid_names_before_creating() {
         "/api/v1/namespaces/sample".into(),
         json!({"metadata":{"name":"sample","labels":{OWNER:"other"}}}),
     );
-    assert!(reconcile(&api, &project()).await.is_err());
+    assert!(reconcile(&api, &agency()).await.is_err());
 }
 #[tokio::test]
 async fn does_not_adopt_or_delete_unowned_resources() {
@@ -171,22 +171,22 @@ async fn does_not_adopt_or_delete_unowned_resources() {
         old.clone(),
         json!({"metadata":{"uid":"old","resourceVersion":"1","labels":{OWNER:"other"}}}),
     );
-    reconcile_services(&api, ns, "project-uid").await.unwrap();
+    reconcile_services(&api, ns, "agency-uid").await.unwrap();
     assert!(api.state.lock().unwrap().objects.contains_key(&old));
     api.state.lock().unwrap().objects.get_mut(&old).unwrap()["metadata"]["labels"][OWNER] =
-        "project-uid".into();
-    reconcile_services(&api, ns, "project-uid").await.unwrap();
+        "agency-uid".into();
+    reconcile_services(&api, ns, "agency-uid").await.unwrap();
     assert!(!api.state.lock().unwrap().objects.contains_key(&old));
     let service = format!("/api/v1/namespaces/{ns}/services/llm-gateway");
     api.state.lock().unwrap().objects.get_mut(&service).unwrap()["metadata"]["labels"][OWNER] =
         "other".into();
-    assert!(reconcile_services(&api, ns, "project-uid").await.is_err());
+    assert!(reconcile_services(&api, ns, "agency-uid").await.is_err());
 }
 
 #[tokio::test]
 async fn deletion_cleans_owned_services_even_in_terminating_namespaces() {
     let api = Fake::default();
-    let mut p = project();
+    let mut p = agency();
     reconcile(&api, &p).await.unwrap();
     let namespace = "/api/v1/namespaces/sample--worker--services";
     let deployment = "/apis/apps/v1/namespaces/sample--worker--services/deployments/mcp-gateway";
@@ -197,7 +197,7 @@ async fn deletion_cleans_owned_services_even_in_terminating_namespaces() {
         state.objects.get_mut(namespace).unwrap()["metadata"]["deletionTimestamp"] =
             "2026-01-01T00:00:00Z".into();
         state.objects.get_mut(unowned).unwrap()["metadata"]["labels"][OWNER] =
-            "another-project".into();
+            "another-agency".into();
     }
     p["metadata"]["deletionTimestamp"] = "2026-01-01T00:00:00Z".into();
     reconcile(&api, &p).await.unwrap();
@@ -221,7 +221,7 @@ async fn deletion_cleans_owned_services_even_in_terminating_namespaces() {
 async fn service_role_labels_are_added_without_changing_selectors() {
     let api = Fake::default();
     let ns = "sample--worker--services";
-    reconcile_services(&api, ns, "project-uid").await.unwrap();
+    reconcile_services(&api, ns, "agency-uid").await.unwrap();
     for (name, expected) in [
         ("llm-gateway", "llm-gateway"),
         ("mcp-gateway", "mcp-gateway"),
@@ -240,7 +240,7 @@ async fn service_role_labels_are_added_without_changing_selectors() {
             .unwrap()
             .remove(POD_ROLE);
     }
-    reconcile_services(&api, ns, "project-uid").await.unwrap();
+    reconcile_services(&api, ns, "agency-uid").await.unwrap();
     let state = api.state.lock().unwrap();
     for (name, expected) in [
         ("llm-gateway", "llm-gateway"),
@@ -255,4 +255,20 @@ async fn service_role_labels_are_added_without_changing_selectors() {
         );
         assert!(patch.1["spec"]["selector"]["matchLabels"][POD_ROLE].is_null());
     }
+}
+
+#[tokio::test]
+async fn legacy_project_namespace_is_not_adopted() {
+    let api = Fake::default();
+    api.state.lock().unwrap().objects.insert(
+        "/api/v1/namespaces/sample".into(),
+        json!({"metadata":{"name":"sample","labels":{"paleglyph.com/project-uid":"legacy-project-uid"}}}),
+    );
+    assert!(reconcile(&api, &agency()).await.is_err());
+    let state = api.state.lock().unwrap();
+    assert!(state.deletes.is_empty());
+    assert_eq!(
+        state.objects["/api/v1/namespaces/sample"]["metadata"]["labels"]["paleglyph.com/project-uid"],
+        "legacy-project-uid"
+    );
 }
