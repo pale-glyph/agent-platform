@@ -488,6 +488,103 @@ mod tests {
         );
     }
 
+    #[test]
+    fn readiness_is_translated_without_assuming_health() {
+        assert_eq!(
+            health(&json!({"status":{"conditions":[{"type":"Ready","status":"True"}]}})),
+            Health::Healthy
+        );
+        assert_eq!(
+            health(&json!({"status":{"conditions":[{"type":"Ready","status":"False"}]}})),
+            Health::Unhealthy
+        );
+        assert_eq!(
+            health(&json!({"status":{"conditions":[{"type":"Ready","status":"Unknown"}]}})),
+            Health::Unknown
+        );
+        assert_eq!(health(&json!({})), Health::Unknown);
+        assert_eq!(
+            health(
+                &json!({"metadata":{"deletionTimestamp":"now"},"status":{"conditions":[{"type":"Ready","status":"True"}]}})
+            ),
+            Health::Unhealthy
+        );
+    }
+    #[tokio::test]
+    async fn agent_namespace_route_uses_domain_contract() {
+        let response = request(router(false), "/api/projects/one/agent-namespaces/worker").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            json!({"name":"worker","agents":[],"services":null})
+        );
+        assert_eq!(
+            request(router(false), "/api/projects/one/agent-namespaces/missing")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    #[tokio::test]
+    async fn reads_only_declared_owned_members() {
+        use axum::extract::State;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let conflict = Arc::new(AtomicBool::new(false));
+        async fn project() -> Json<serde_json::Value> {
+            Json(
+                json!({"metadata":{"name":"one","uid":"uid"},"spec":{"name":"One","agentNamespaces":[{"name":"worker"}]}}),
+            )
+        }
+        async fn namespace(
+            State(conflict): State<Arc<AtomicBool>>,
+            Path(name): Path<String>,
+        ) -> Json<serde_json::Value> {
+            let owner = if name.ends_with("--services") && conflict.load(Ordering::SeqCst) {
+                "other"
+            } else {
+                "uid"
+            };
+            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":owner}}}))
+        }
+        async fn pods() -> Json<serde_json::Value> {
+            Json(
+                json!({"items":[{"metadata":{"name":"member"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}],"metadata":{}}),
+            )
+        }
+        let server = Router::new()
+            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
+            .route("/api/v1/namespaces/{name}", get(namespace))
+            .route("/api/v1/namespaces/{name}/pods", get(pods))
+            .with_state(conflict.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        let client = reqwest::Client::new();
+        let NamespaceLookup::Found(details) =
+            get_namespace_details(&client, &base, "token", "one", "worker")
+                .await
+                .unwrap()
+        else {
+            panic!("expected details")
+        };
+        assert_eq!(details.agents.unwrap()[0].health, Health::Healthy);
+        assert_eq!(details.services.unwrap()[0].name, "member");
+        conflict.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            get_namespace_details(&client, &base, "token", "one", "worker")
+                .await
+                .unwrap(),
+            NamespaceLookup::OwnershipConflict
+        ));
+        assert!(matches!(
+            get_namespace_details(&client, &base, "token", "one", "other")
+                .await
+                .unwrap(),
+            NamespaceLookup::NotFound
+        ));
+        task.abort();
+    }
     #[tokio::test]
     async fn kubernetes_client_reads_all_pages_and_handles_missing_projects() {
         use axum::{extract::Query, http::HeaderMap};

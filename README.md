@@ -234,9 +234,9 @@ available as agent namespaces, agents, and services. The API uses readiness
 conditions to report healthy, unhealthy, or unknown; missing readiness information
 is unknown. Missing backing resources return unavailable lists rather than empty
 ones. The API checks ownership before reading each backing namespace and uses a
-dedicated service account with read-only Project, namespace, and pod permissions. The UI uses Clerk sign-in and sign-up and calls the API
-with the signed-in user's session token. The Kubernetes
-application is separate from the existing .NET API and Next.js administration
+dedicated service account with read-only Project, namespace, and pod permissions.
+The UI uses Clerk sign-in and sign-up and calls the API with the signed-in user's
+session token. The Kubernetes application is separate from the existing .NET API and Next.js administration
 application.
 
 For local development, install Rust and Node.js, then run these commands in
