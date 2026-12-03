@@ -48,7 +48,6 @@ pub struct AgentNamespace {
 }
 #[derive(Debug, Serialize)]
 pub struct Member {
-    name: String,
     role: String,
     health: Health,
 }
@@ -246,12 +245,7 @@ async fn members(
             .json()
             .await?;
         for item in page["items"].as_array().ok_or("Missing list items")? {
-            let name = item
-                .pointer("/metadata/name")
-                .and_then(|v| v.as_str())
-                .ok_or("Missing name")?;
             result.push(Member {
-                name: name.to_owned(),
                 role: item
                     .pointer("/metadata/labels/paleglyph.com~1workload-role")
                     .and_then(|value| value.as_str())
@@ -270,7 +264,7 @@ async fn members(
             break;
         }
     }
-    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result.sort_by(|a, b| a.role.cmp(&b.role));
     Ok(Ok(Some(result)))
 }
 async fn get_namespace_details(
@@ -577,13 +571,14 @@ mod tests {
             panic!("expected details")
         };
         let agents = details.agents.unwrap();
-        assert_eq!(agents[0].health, Health::Healthy);
-        assert_eq!(agents[0].role, "llm-gateway");
-        assert_eq!(agents[1].role, "agent");
+        assert_eq!(agents[0].role, "agent");
+        assert_eq!(agents[1].health, Health::Healthy);
+        assert_eq!(agents[1].role, "llm-gateway");
         let services = details.services.unwrap();
-        assert_eq!(services[0].name, "member");
         assert_eq!(services[0].role, "llm-gateway");
         assert_eq!(services[1].role, "unknown");
+        let json = serde_json::to_value(&services[0]).unwrap();
+        assert_eq!(json, json!({"role":"llm-gateway","health":"healthy"}));
         conflict.store(true, Ordering::SeqCst);
         assert!(matches!(
             get_namespace_details(&client, &base, "token", "one", "worker")
