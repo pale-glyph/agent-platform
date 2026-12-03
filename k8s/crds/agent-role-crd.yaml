@@ -1,0 +1,49 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentroles.paleglyph.com
+spec:
+  group: paleglyph.com
+  scope: Namespaced
+  names:
+    plural: agentroles
+    singular: agentrole
+    kind: AgentRole
+    shortNames:
+      - ap-role
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: A project-scoped definition of an AI agent role.
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - role
+                - roleDescription
+                - systemPrompt
+              properties:
+                role:
+                  type: string
+                  description: The role an agent performs.
+                  minLength: 1
+                  maxLength: 200
+                  pattern: '[^[:space:]]'
+                roleDescription:
+                  type: string
+                  description: A description of the role and its responsibilities.
+                  minLength: 1
+                  maxLength: 4096
+                  pattern: '[^[:space:]]'
+                systemPrompt:
+                  type: string
+                  description: System instructions for an agent using this role.
+                  minLength: 1
+                  maxLength: 65536
+                  pattern: '[^[:space:]]'

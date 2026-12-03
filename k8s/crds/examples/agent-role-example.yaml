@@ -1,0 +1,11 @@
+apiVersion: paleglyph.com/v1alpha1
+kind: AgentRole
+metadata:
+  name: research-assistant
+  namespace: example-project
+spec:
+  role: Research assistant
+  roleDescription: Researches a topic and summarizes findings for an operator.
+  systemPrompt: |
+    Investigate the assigned topic and explain your findings clearly.
+    Identify uncertainty and cite sources where appropriate.
