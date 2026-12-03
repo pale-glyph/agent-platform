@@ -4,7 +4,7 @@ metadata:
   name: projects.paleglyph.com
 spec:
   group: paleglyph.com
-  scope: Namespaced
+  scope: Cluster
   names:
     plural: projects
     singular: project

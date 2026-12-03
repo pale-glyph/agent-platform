@@ -72,7 +72,7 @@ function App() {
       </header>
       <main className="mx-auto max-w-6xl px-6 py-12">
         {!isLoaded ? <p role="status">Loading authentication…</p> : <>
-          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:namespace/:name" element={<ProjectDetails />} /><Route path="/projects/:namespace/:name/agent-namespaces/:agent" element={<AgentNamespaceDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
+          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:name" element={<ProjectDetails />} /><Route path="/projects/:name/agent-namespaces/:agent" element={<AgentNamespaceDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
           <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-[#c0cbd8]">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="mt-6 rounded bg-[#95e8b4] px-4 py-2 font-medium text-[#102218] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign in</button></SignInButton></section></Show>
         </>}
       </main>

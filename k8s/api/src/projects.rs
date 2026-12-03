@@ -29,7 +29,6 @@ pub struct AgentNamespace {
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     name: String,
-    namespace: String,
     display_name: String,
     created_at: Option<String>,
     agent_namespaces: Vec<AgentNamespace>,
@@ -45,7 +44,6 @@ struct KubeProject {
 #[serde(rename_all = "camelCase")]
 struct Metadata {
     name: String,
-    namespace: String,
     creation_timestamp: Option<String>,
     uid: Option<String>,
 }
@@ -60,7 +58,6 @@ impl From<KubeProject> for Project {
     fn from(p: KubeProject) -> Self {
         Self {
             name: p.metadata.name,
-            namespace: p.metadata.namespace,
             display_name: p.spec.name,
             created_at: p.metadata.creation_timestamp,
             agent_namespaces: p.spec.agent_namespaces,
@@ -82,8 +79,8 @@ struct ListMetadata {
 #[async_trait]
 pub trait ProjectSource: Send + Sync {
     async fn list(&self) -> Result<Vec<Project>, BoxError>;
-    async fn get(&self, namespace: &str, name: &str) -> Result<Option<Project>, BoxError>;
-    async fn pods(&self, namespace: &str, name: &str, agent: &str) -> Result<PodLookup, BoxError>;
+    async fn get(&self, name: &str) -> Result<Option<Project>, BoxError>;
+    async fn pods(&self, name: &str, agent: &str) -> Result<PodLookup, BoxError>;
 }
 
 #[derive(Debug, Serialize)]
@@ -147,13 +144,13 @@ impl ProjectSource for KubernetesProjects {
         let (client, base, token) = Self::client().await?;
         list_pages(&client, &base, &token).await
     }
-    async fn get(&self, namespace: &str, name: &str) -> Result<Option<Project>, BoxError> {
+    async fn get(&self, name: &str) -> Result<Option<Project>, BoxError> {
         let (client, base, token) = Self::client().await?;
-        get_project(&client, &base, &token, namespace, name).await
+        get_project(&client, &base, &token, name).await
     }
-    async fn pods(&self, namespace: &str, name: &str, agent: &str) -> Result<PodLookup, BoxError> {
+    async fn pods(&self, name: &str, agent: &str) -> Result<PodLookup, BoxError> {
         let (client, base, token) = Self::client().await?;
-        get_agent_pods(&client, &base, &token, namespace, name, agent).await
+        get_agent_pods(&client, &base, &token, name, agent).await
     }
 }
 
@@ -179,7 +176,7 @@ async fn list_pages(
         }
         continuation = page.metadata.continuation;
     }
-    projects.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
+    projects.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(projects)
 }
 
@@ -187,12 +184,11 @@ async fn get_project(
     client: &reqwest::Client,
     base: &str,
     token: &str,
-    namespace: &str,
     name: &str,
 ) -> Result<Option<Project>, BoxError> {
     let response = client
         .get(format!(
-            "{base}/apis/paleglyph.com/v1alpha1/namespaces/{namespace}/projects/{name}"
+            "{base}/apis/paleglyph.com/v1alpha1/projects/{name}"
         ))
         .bearer_auth(token)
         .send()
@@ -328,11 +324,10 @@ async fn get_agent_pods(
     client: &reqwest::Client,
     base: &str,
     token: &str,
-    namespace: &str,
     name: &str,
     agent: &str,
 ) -> Result<PodLookup, BoxError> {
-    let Some(project) = get_project(client, base, token, namespace, name).await? else {
+    let Some(project) = get_project(client, base, token, name).await? else {
         return Ok(PodLookup::NotFound);
     };
     if !project
@@ -398,14 +393,11 @@ fn dns_label(value: &str) -> bool {
 fn dns_subdomain(value: &str) -> bool {
     value.len() <= 253 && value.split('.').all(dns_label)
 }
-async fn detail(
-    State(state): State<ProjectsState>,
-    Path((namespace, name)): Path<(String, String)>,
-) -> Response {
-    if !dns_label(&namespace) || !dns_subdomain(&name) {
+async fn detail(State(state): State<ProjectsState>, Path(name): Path<String>) -> Response {
+    if !dns_subdomain(&name) {
         return problem(StatusCode::BAD_REQUEST, "Invalid project identifier");
     }
-    match state.source.get(&namespace, &name).await {
+    match state.source.get(&name).await {
         Ok(Some(project)) => Json(project).into_response(),
         Ok(None) => problem(StatusCode::NOT_FOUND, "Project not found"),
         Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Projects unavailable"),
@@ -413,15 +405,15 @@ async fn detail(
 }
 async fn pods(
     State(state): State<ProjectsState>,
-    Path((namespace, name, agent)): Path<(String, String, String)>,
+    Path((name, agent)): Path<(String, String)>,
 ) -> Response {
-    if !dns_label(&namespace) || !dns_subdomain(&name) || !dns_label(&agent) {
+    if !dns_subdomain(&name) || !dns_label(&agent) {
         return problem(
             StatusCode::BAD_REQUEST,
             "Invalid project or agent namespace identifier",
         );
     }
-    match state.source.pods(&namespace, &name, &agent).await {
+    match state.source.pods(&name, &agent).await {
         Ok(PodLookup::Found(pods)) => Json(pods).into_response(),
         Ok(PodLookup::NotFound) => problem(
             StatusCode::NOT_FOUND,
@@ -436,9 +428,9 @@ async fn pods(
 pub fn routes(state: ProjectsState) -> Router {
     Router::new()
         .route("/api/projects", get(list))
-        .route("/api/projects/{namespace}/{name}", get(detail))
+        .route("/api/projects/{name}", get(detail))
         .route(
-            "/api/projects/{namespace}/{name}/agent-namespaces/{agent}/pods",
+            "/api/projects/{name}/agent-namespaces/{agent}/pods",
             get(pods),
         )
         .with_state(state)
@@ -457,7 +449,6 @@ mod tests {
     fn sample() -> Project {
         Project {
             name: "one".into(),
-            namespace: "default".into(),
             display_name: "Project One".into(),
             created_at: None,
             uid: Some("project-uid".into()),
@@ -479,23 +470,18 @@ mod tests {
                 Ok(vec![sample()])
             }
         }
-        async fn get(&self, namespace: &str, name: &str) -> Result<Option<Project>, BoxError> {
+        async fn get(&self, name: &str) -> Result<Option<Project>, BoxError> {
             if self.fail {
                 Err("unavailable".into())
             } else {
-                Ok((namespace == "default" && name == "one").then(sample))
+                Ok((name == "one").then(sample))
             }
         }
-        async fn pods(
-            &self,
-            namespace: &str,
-            name: &str,
-            agent: &str,
-        ) -> Result<PodLookup, BoxError> {
+        async fn pods(&self, name: &str, agent: &str) -> Result<PodLookup, BoxError> {
             if self.fail {
                 return Err("unavailable".into());
             }
-            if namespace != "default" || name != "one" || agent != "worker" {
+            if name != "one" || agent != "worker" {
                 return Ok(PodLookup::NotFound);
             }
             let pod_namespace = |name: &str| NamespacePods {
@@ -532,19 +518,17 @@ mod tests {
             "4Gi"
         );
         assert_eq!(
-            request(router(false), "/api/projects/default/one")
-                .await
-                .status(),
+            request(router(false), "/api/projects/one").await.status(),
             StatusCode::OK
         );
         assert_eq!(
-            request(router(false), "/api/projects/default/missing")
+            request(router(false), "/api/projects/missing")
                 .await
                 .status(),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            request(router(false), "/api/projects/default/INVALID")
+            request(router(false), "/api/projects/INVALID")
                 .await
                 .status(),
             StatusCode::BAD_REQUEST
@@ -556,7 +540,7 @@ mod tests {
         assert_eq!(
             request(
                 router(false),
-                "/api/projects/default/one/agent-namespaces/worker/pods"
+                "/api/projects/one/agent-namespaces/worker/pods"
             )
             .await
             .status(),
@@ -565,7 +549,7 @@ mod tests {
         assert_eq!(
             request(
                 router(false),
-                "/api/projects/default/one/agent-namespaces/missing/pods"
+                "/api/projects/one/agent-namespaces/missing/pods"
             )
             .await
             .status(),
@@ -574,7 +558,7 @@ mod tests {
     }
     #[test]
     fn converts_kubernetes_resource_and_defaults_missing_namespaces() {
-        let object: KubeProject = serde_json::from_value(json!({"metadata":{"name":"one","namespace":"default","creationTimestamp":"2026-01-01T00:00:00Z"},"spec":{"name":"Project One"}})).unwrap();
+        let object: KubeProject = serde_json::from_value(json!({"metadata":{"name":"one","creationTimestamp":"2026-01-01T00:00:00Z"},"spec":{"name":"Project One"}})).unwrap();
         let project = Project::from(object);
         assert_eq!(project.created_at.as_deref(), Some("2026-01-01T00:00:00Z"));
         assert!(project.agent_namespaces.is_empty());
@@ -592,32 +576,23 @@ mod tests {
             assert_eq!(query.get("limit").map(String::as_str), Some("200"));
             if query.get("continue").is_none_or(String::is_empty) {
                 Json(
-                    json!({"items":[{"metadata":{"name":"z","namespace":"default"},"spec":{"name":"Z"}}],"metadata":{"continue":"next page"}}),
+                    json!({"items":[{"metadata":{"name":"z"},"spec":{"name":"Z"}}],"metadata":{"continue":"next page"}}),
                 )
             } else {
                 assert_eq!(query.get("continue").map(String::as_str), Some("next page"));
-                Json(
-                    json!({"items":[{"metadata":{"name":"a","namespace":"default"},"spec":{"name":"A"}}],"metadata":{}}),
-                )
+                Json(json!({"items":[{"metadata":{"name":"a"},"spec":{"name":"A"}}],"metadata":{}}))
             }
         }
-        async fn get_one(
-            headers: HeaderMap,
-            Path((namespace, name)): Path<(String, String)>,
-        ) -> Response {
+        async fn get_one(headers: HeaderMap, Path(name): Path<String>) -> Response {
             assert_eq!(headers[header::AUTHORIZATION], "Bearer test-token");
             if name == "missing" {
                 return StatusCode::NOT_FOUND.into_response();
             }
-            Json(json!({"metadata":{"name":name,"namespace":namespace},"spec":{"name":"Project"}}))
-                .into_response()
+            Json(json!({"metadata":{"name":name},"spec":{"name":"Project"}})).into_response()
         }
         let server = Router::new()
             .route("/apis/paleglyph.com/v1alpha1/projects", get(list_page))
-            .route(
-                "/apis/paleglyph.com/v1alpha1/namespaces/{namespace}/projects/{name}",
-                get(get_one),
-            );
+            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(get_one));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
@@ -628,18 +603,18 @@ mod tests {
             vec!["a", "z"]
         );
         assert!(
-            get_project(&client, &base, "test-token", "default", "missing")
+            get_project(&client, &base, "test-token", "missing")
                 .await
                 .unwrap()
                 .is_none()
         );
         assert_eq!(
-            get_project(&client, &base, "test-token", "default", "one")
+            get_project(&client, &base, "test-token", "one")
                 .await
                 .unwrap()
                 .unwrap()
-                .namespace,
-            "default"
+                .name,
+            "one"
         );
         task.abort();
     }
@@ -655,7 +630,7 @@ mod tests {
         }
         async fn project() -> Json<serde_json::Value> {
             Json(
-                json!({"metadata":{"name":"one","namespace":"default","uid":"project-uid"},"spec":{"name":"One","agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}}),
+                json!({"metadata":{"name":"one","uid":"project-uid"},"spec":{"name":"One","agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}}),
             )
         }
         async fn namespace(
@@ -682,10 +657,7 @@ mod tests {
         }
         let cluster = FakeCluster::default();
         let server = Router::new()
-            .route(
-                "/apis/paleglyph.com/v1alpha1/namespaces/{namespace}/projects/{name}",
-                get(project),
-            )
+            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
             .route("/api/v1/namespaces/{name}", get(namespace))
             .route("/api/v1/namespaces/{name}/pods", get(pods))
             .with_state(cluster.clone());
@@ -693,7 +665,7 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
         let client = reqwest::Client::new();
-        let result = get_agent_pods(&client, &base, "test", "default", "one", "worker")
+        let result = get_agent_pods(&client, &base, "test", "one", "worker")
             .await
             .unwrap();
         let PodLookup::Found(result) = result else {
@@ -712,14 +684,14 @@ mod tests {
         assert_eq!(cluster.service_lists.load(Ordering::SeqCst), 1);
         cluster.conflict.store(true, Ordering::SeqCst);
         assert!(matches!(
-            get_agent_pods(&client, &base, "test", "default", "one", "worker")
+            get_agent_pods(&client, &base, "test", "one", "worker")
                 .await
                 .unwrap(),
             PodLookup::OwnershipConflict
         ));
         assert_eq!(cluster.service_lists.load(Ordering::SeqCst), 1);
         assert!(matches!(
-            get_agent_pods(&client, &base, "test", "default", "one", "other")
+            get_agent_pods(&client, &base, "test", "one", "other")
                 .await
                 .unwrap(),
             PodLookup::NotFound

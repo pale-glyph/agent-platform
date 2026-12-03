@@ -52,8 +52,10 @@ impl Api for Fake {
     async fn patch(&self, path: &str, body: Value) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         let path = decode(path);
-        if state.objects.contains_key(&path) {
-            state.objects.insert(path.clone(), body.clone());
+        if let Some(existing) = state.objects.get_mut(&path) {
+            let uid = existing["metadata"]["uid"].clone();
+            *existing = body.clone();
+            existing["metadata"]["uid"] = uid;
         }
         state.patches.push((path, body));
         Ok(())
@@ -74,7 +76,7 @@ impl Api for Fake {
     }
 }
 fn project() -> Value {
-    json!({"metadata":{"name":"sample","namespace":"default","uid":"project-uid","resourceVersion":"1","finalizers":[FINALIZER]},"spec":{"agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}})
+    json!({"metadata":{"name":"sample","uid":"project-uid","resourceVersion":"1","finalizers":[FINALIZER]},"spec":{"agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}})
 }
 #[tokio::test]
 async fn finalizer_provision_repair_and_delete() {
@@ -85,6 +87,10 @@ async fn finalizer_provision_repair_and_delete() {
     {
         let s = api.state.lock().unwrap();
         assert!(s.objects.is_empty());
+        assert_eq!(
+            s.patches[0].0,
+            "/apis/paleglyph.com/v1alpha1/projects/sample"
+        );
         assert_eq!(s.patches[0].1["metadata"]["finalizers"], json!([FINALIZER]));
     }
     p = project();
@@ -175,4 +181,38 @@ async fn does_not_adopt_or_delete_unowned_resources() {
     api.state.lock().unwrap().objects.get_mut(&service).unwrap()["metadata"]["labels"][OWNER] =
         "other".into();
     assert!(reconcile_services(&api, ns, "project-uid").await.is_err());
+}
+
+#[tokio::test]
+async fn deletion_cleans_owned_services_even_in_terminating_namespaces() {
+    let api = Fake::default();
+    let mut p = project();
+    reconcile(&api, &p).await.unwrap();
+    let namespace = "/api/v1/namespaces/sample--worker--services";
+    let deployment = "/apis/apps/v1/namespaces/sample--worker--services/deployments/mcp-gateway";
+    let service = "/api/v1/namespaces/sample--worker--services/services/llm-gateway";
+    let unowned = "/apis/apps/v1/namespaces/sample--worker--services/deployments/llm-gateway";
+    {
+        let mut state = api.state.lock().unwrap();
+        state.objects.get_mut(namespace).unwrap()["metadata"]["deletionTimestamp"] =
+            "2026-01-01T00:00:00Z".into();
+        state.objects.get_mut(unowned).unwrap()["metadata"]["labels"][OWNER] =
+            "another-project".into();
+    }
+    p["metadata"]["deletionTimestamp"] = "2026-01-01T00:00:00Z".into();
+    reconcile(&api, &p).await.unwrap();
+    {
+        let state = api.state.lock().unwrap();
+        assert!(state.deletes.contains(&deployment.into()));
+        assert!(state.deletes.contains(&service.into()));
+        assert!(state.objects.contains_key(unowned));
+        assert!(!state.deletes.contains(&namespace.into()));
+        assert!(
+            state.patches.is_empty(),
+            "finalizer must remain while the namespace exists"
+        );
+    }
+    // Repeated reconciliation is safe and keeps waiting for Kubernetes finalization.
+    reconcile(&api, &p).await.unwrap();
+    assert!(api.state.lock().unwrap().patches.is_empty());
 }

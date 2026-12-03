@@ -45,11 +45,35 @@ async fn get_required(api: &impl Api, path: &str) -> Result<Value> {
 async fn finalizers(api: &impl Api, path: &str, project: &Value, list: &[String]) -> Result<()> {
     api.patch(path, json!({"metadata":{"resourceVersion":required(project,"/metadata/resourceVersion")?,"finalizers":list}})).await
 }
-async fn delete_namespace(api: &impl Api, ns: &Value) -> Result<()> {
+async fn delete_namespace(api: &impl Api, ns: &Value, uid: &str) -> Result<()> {
+    let name = required(ns, "/metadata/name")?;
+    // Continue cleanup even when Kubernetes has already marked the namespace terminating.
+    // Only delete the controller's known resources when their ownership label matches.
+    for resource in [
+        "squid-proxy",
+        "mcp-gateway",
+        "llm-gateway",
+        "squid-reverse-proxy",
+    ] {
+        delete_legacy(
+            api,
+            &format!(
+                "/apis/apps/v1/namespaces/{}/deployments/{resource}",
+                enc(name)
+            ),
+            uid,
+        )
+        .await?;
+        delete_legacy(
+            api,
+            &format!("/api/v1/namespaces/{}/services/{resource}", enc(name)),
+            uid,
+        )
+        .await?;
+    }
     if !ns["metadata"]["deletionTimestamp"].is_null() {
         return Ok(());
     }
-    let name = required(ns, "/metadata/name")?;
     api.delete(
         &format!("/api/v1/namespaces/{}", enc(name)),
         delete_options(ns)?,
@@ -77,12 +101,7 @@ impl LowercaseOrDigit for u8 {
 pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
     let name = required(project, "/metadata/name")?;
     let uid = required(project, "/metadata/uid")?;
-    let source = required(project, "/metadata/namespace")?;
-    let path = format!(
-        "/apis/paleglyph.com/v1alpha1/namespaces/{}/projects/{}",
-        enc(source),
-        enc(name)
-    );
+    let path = format!("/apis/paleglyph.com/v1alpha1/projects/{}", enc(name));
     let mut finals: Vec<String> = project["metadata"]["finalizers"]
         .as_array()
         .map(|a| {
@@ -111,7 +130,7 @@ pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
     let existing = list["items"].as_array().ok_or("Missing namespace items")?;
     if deleting {
         for ns in existing {
-            delete_namespace(api, ns).await?;
+            delete_namespace(api, ns, uid).await?;
         }
         if existing.is_empty() {
             finals.retain(|f| f != FINALIZER);
@@ -178,7 +197,7 @@ pub async fn reconcile(api: &impl Api, project: &Value) -> Result<()> {
     }
     for ns in existing {
         if !desired.contains_key(required(ns, "/metadata/name")?) {
-            delete_namespace(api, ns).await?;
+            delete_namespace(api, ns, uid).await?;
         }
     }
     Ok(())

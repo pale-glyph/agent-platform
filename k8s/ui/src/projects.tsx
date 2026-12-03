@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router'
 import { Breadcrumbs } from './breadcrumbs'
 
 type AgentNamespace = { name: string; resourceLimits: { cpu: string; memory: string } }
-type Project = { name: string; namespace: string; displayName: string; createdAt: string | null; agentNamespaces: AgentNamespace[] }
+type Project = { name: string; displayName: string; createdAt: string | null; agentNamespaces: AgentNamespace[] }
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T }
 
 function useApi<T>(path: string, refresh = 0): LoadState<T> {
@@ -45,22 +45,22 @@ export function Projects() {
     {state.kind === 'error' && <p className="mt-8 text-[#ffb9c6]" role="alert">{state.message}</p>}
     {state.kind === 'ready' && (state.value.items.length === 0
       ? <p className="mt-8 rounded-xl border border-[#334155] bg-[#1e293b] p-6">No projects found.</p>
-      : <ul className="mt-8 space-y-3">{state.value.items.map(project => <li key={`${project.namespace}/${project.name}`}>
-        <Link className="block rounded-xl border border-[#334155] bg-[#1e293b] p-5 shadow-sm hover:border-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]" to={`/projects/${encodeURIComponent(project.namespace)}/${encodeURIComponent(project.name)}`}>
+      : <ul className="mt-8 space-y-3">{state.value.items.map(project => <li key={project.name}>
+        <Link className="block rounded-xl border border-[#334155] bg-[#1e293b] p-5 shadow-sm hover:border-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]" to={`/projects/${encodeURIComponent(project.name)}`}>
           <span className="block font-semibold text-[#95e8b4]">{project.displayName}</span>
-          <span className="mt-1 block text-sm text-[#c0cbd8]">{project.namespace} / {project.name} · {project.agentNamespaces.length} agent namespaces</span>
+          <span className="mt-1 block text-sm text-[#c0cbd8]">{project.name} · {project.agentNamespaces.length} agent namespaces</span>
         </Link>
       </li>)}</ul>)}
   </section>
 }
 
 export function ProjectDetails() {
-  const { namespace = '', name = '' } = useParams()
-  const state = useApi<Project>(`/api/projects/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`)
+  const { name = '' } = useParams()
+  const state = useApi<Project>(`/api/projects/${encodeURIComponent(name)}`)
   return <section aria-labelledby="project-title">
     <Breadcrumbs items={[
       { label: 'Projects', to: '/projects' },
-      { label: state.kind === 'ready' ? state.value.displayName : `${namespace} / ${name}` },
+      { label: state.kind === 'ready' ? state.value.displayName : name },
     ]} />
     {state.kind === 'loading' && <p className="mt-8" role="status">Loading project…</p>}
     {state.kind === 'error' && <p className="mt-8 text-[#ffb9c6]" role="alert">{state.message}</p>}
@@ -68,12 +68,11 @@ export function ProjectDetails() {
       <h1 id="project-title" className="mt-5 text-3xl font-semibold tracking-tight">{state.value.displayName}</h1>
       <dl className="mt-6 grid gap-4 rounded-xl border border-[#334155] bg-[#1e293b] p-6 sm:grid-cols-2">
         <div><dt className="text-sm text-[#c0cbd8]">Resource name</dt><dd className="mt-1 font-medium">{state.value.name}</dd></div>
-        <div><dt className="text-sm text-[#c0cbd8]">Kubernetes namespace</dt><dd className="mt-1 font-medium">{state.value.namespace}</dd></div>
         <div><dt className="text-sm text-[#c0cbd8]">Created</dt><dd className="mt-1 font-medium">{state.value.createdAt ? new Date(state.value.createdAt).toLocaleString() : 'Not available'}</dd></div>
       </dl>
       <h2 className="mt-8 text-xl font-semibold">Agent namespaces</h2>
       {state.value.agentNamespaces.length === 0 ? <p className="mt-4 text-[#c0cbd8]">No agent namespaces configured.</p> :
-        <div className="mt-4 overflow-x-auto rounded-xl border border-[#334155] bg-[#1e293b]"><table className="w-full text-left text-sm"><thead className="bg-[#0f172a]"><tr><th scope="col" className="p-4">Name</th><th scope="col" className="p-4">CPU limit</th><th scope="col" className="p-4">Memory limit</th></tr></thead><tbody>{state.value.agentNamespaces.map(agent => <tr key={agent.name} className="border-t border-[#334155]"><td className="p-4"><Link className="font-medium text-[#95e8b4] underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]" to={`/projects/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/agent-namespaces/${encodeURIComponent(agent.name)}`}>{agent.name}</Link></td><td className="p-4">{agent.resourceLimits.cpu}</td><td className="p-4">{agent.resourceLimits.memory}</td></tr>)}</tbody></table></div>}
+        <div className="mt-4 overflow-x-auto rounded-xl border border-[#334155] bg-[#1e293b]"><table className="w-full text-left text-sm"><thead className="bg-[#0f172a]"><tr><th scope="col" className="p-4">Name</th><th scope="col" className="p-4">CPU limit</th><th scope="col" className="p-4">Memory limit</th></tr></thead><tbody>{state.value.agentNamespaces.map(agent => <tr key={agent.name} className="border-t border-[#334155]"><td className="p-4"><Link className="font-medium text-[#95e8b4] underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]" to={`/projects/${encodeURIComponent(name)}/agent-namespaces/${encodeURIComponent(agent.name)}`}>{agent.name}</Link></td><td className="p-4">{agent.resourceLimits.cpu}</td><td className="p-4">{agent.resourceLimits.memory}</td></tr>)}</tbody></table></div>}
     </>}
   </section>
 }
@@ -93,14 +92,14 @@ function PodsTable({ title, data }: { title: string; data: NamespacePods }) {
 }
 
 export function AgentNamespaceDetails() {
-  const { namespace = '', name = '', agent = '' } = useParams()
+  const { name = '', agent = '' } = useParams()
   const [refresh, setRefresh] = useState(0)
-  const base = `/projects/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
+  const base = `/projects/${encodeURIComponent(name)}`
   const state = useApi<AgentPods>(`/api${base}/agent-namespaces/${encodeURIComponent(agent)}/pods`, refresh)
   return <section aria-labelledby="agent-namespace-title">
     <Breadcrumbs items={[
       { label: 'Projects', to: '/projects' },
-      { label: `${namespace} / ${name}`, to: base },
+      { label: name, to: base },
       { label: agent },
     ]} />
     <div className="mt-5 flex flex-wrap items-center justify-between gap-4"><h1 id="agent-namespace-title" className="text-3xl font-semibold tracking-tight">{agent}</h1>

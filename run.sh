@@ -19,6 +19,11 @@ done
 
 # Fail before building or starting services if the selected cluster is unavailable.
 kubectl cluster-info --request-timeout=10s >/dev/null
+project_scope="$(kubectl get crd projects.paleglyph.com --ignore-not-found -o jsonpath='{.spec.scope}')"
+if [[ -n "$project_scope" && "$project_scope" != "Cluster" ]]; then
+  printf 'The existing projects.paleglyph.com CRD is %s; Kubernetes cannot change its scope in place. See the Kubernetes Project resource migration notes in README.md before continuing.\n' "$project_scope" >&2
+  exit 1
+fi
 if ! kubectl -n agent-platform-system get configmap agent-platform-clerk >/dev/null 2>&1; then
   printf 'Missing agent-platform-clerk ConfigMap in agent-platform-system; see the Kubernetes API and UI section in README.md.\n' >&2
   exit 1
