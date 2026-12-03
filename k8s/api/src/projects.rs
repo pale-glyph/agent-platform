@@ -677,7 +677,7 @@ mod tests {
                 cluster.service_lists.fetch_add(1, Ordering::SeqCst);
             }
             Json(
-                json!({"metadata":{},"items":[{"metadata":{"name":"test-pod"},"spec":{"containers":[{},{}]},"status":{"phase":"Running","containerStatuses":[{"ready":true,"restartCount":2},{"ready":false,"restartCount":1}]}}]}),
+                json!({"metadata":{},"items":[{"metadata":{"name":"test-pod"},"spec":{"containers":[{},{}]},"status":{"phase":"Running","containerStatuses":[{"ready":true,"restartCount":2},{"ready":false,"restartCount":1,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}),
             )
         }
         let cluster = FakeCluster::default();
@@ -702,6 +702,10 @@ mod tests {
         assert_eq!(result.agent.namespace, "one--worker");
         assert_eq!(result.services.namespace, "one--worker--services");
         assert_eq!(result.agent.pods[0].phase, "Running");
+        assert_eq!(
+            result.agent.pods[0].reason.as_deref(),
+            Some("CrashLoopBackOff")
+        );
         assert_eq!(result.agent.pods[0].ready_containers, 1);
         assert_eq!(result.agent.pods[0].total_containers, 2);
         assert_eq!(result.agent.pods[0].restarts, 3);
