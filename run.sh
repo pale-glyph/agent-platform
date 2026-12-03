@@ -19,17 +19,30 @@ done
 
 # Fail before building or starting services if the selected cluster is unavailable.
 kubectl cluster-info --request-timeout=10s >/dev/null
+if ! kubectl -n agent-platform-system get configmap agent-platform-clerk >/dev/null 2>&1; then
+  printf 'Missing agent-platform-clerk ConfigMap in agent-platform-system; see the Kubernetes API and UI section in README.md.\n' >&2
+  exit 1
+fi
+if [[ -z "$(kubectl -n agent-platform-system get configmap agent-platform-clerk -o jsonpath='{.data.publishable-key}')" ]]; then
+  printf 'The agent-platform-clerk ConfigMap needs a publishable-key; see the Kubernetes API and UI section in README.md.\n' >&2
+  exit 1
+fi
 
 docker compose --env-file .env build
 docker compose --env-file .env up --remove-orphans "$@" --detach
 
-# A fresh tag makes each rollout use the image just imported into K3s.
-controller_image="agent-platform-project-controller:$(date -u +%Y%m%d%H%M%S)-$$"
+# Fresh tags make each rollout use the images just imported into K3s.
+image_tag="$(date -u +%Y%m%d%H%M%S)-$$"
+controller_image="agent-platform-project-controller:$image_tag"
+api_image="agent-platform-k8s-api:$image_tag"
+ui_image="agent-platform-k8s-ui:$image_tag"
 docker build -f k8s/controllers/project-controller/Dockerfile -t "$controller_image" .
+docker build -f k8s/api/Dockerfile -t "$api_image" .
+docker build -f k8s/ui/Dockerfile -t "$ui_image" .
 if [[ "$EUID" -eq 0 ]]; then
-  docker save "$controller_image" | k3s ctr images import -
+  docker save "$controller_image" "$api_image" "$ui_image" | k3s ctr images import -
 else
-  docker save "$controller_image" | sudo k3s ctr images import -
+  docker save "$controller_image" "$api_image" "$ui_image" | sudo k3s ctr images import -
 fi
 
 kubectl apply -f k8s/crds/project-crd.yaml
@@ -37,3 +50,9 @@ kubectl wait --for=condition=Established --timeout=60s crd/projects.paleglyph.co
 sed "s|image: agent-platform-project-controller:latest|image: $controller_image|" \
   k8s/controllers/project-controller/deployment.yaml | kubectl apply -f -
 kubectl rollout status deployment/project-controller -n agent-platform-system --timeout=120s
+sed -e "s|image: agent-platform-k8s-api:latest|image: $api_image|" \
+    -e "s|image: agent-platform-k8s-ui:latest|image: $ui_image|" \
+  k8s/deploy/application.yaml | kubectl apply -f -
+kubectl rollout status deployment/agent-platform-api -n agent-platform-system --timeout=120s
+kubectl rollout status deployment/agent-platform-ui -n agent-platform-system --timeout=120s
+kubectl apply -f k8s/deploy/ingress.yaml

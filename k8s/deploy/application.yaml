@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-platform-api
+  namespace: agent-platform-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agent-platform-api
+  template:
+    metadata:
+      labels:
+        app: agent-platform-api
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: agent-platform-k8s-api:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: CLERK_JWT_ISSUER
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-platform-clerk
+                  key: issuer
+            - name: CLERK_AUTHORIZED_PARTIES
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-platform-clerk
+                  key: authorized-parties
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /api/health/ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-platform-api
+  namespace: agent-platform-system
+spec:
+  selector:
+    app: agent-platform-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-platform-ui
+  namespace: agent-platform-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agent-platform-ui
+  template:
+    metadata:
+      labels:
+        app: agent-platform-ui
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: ui
+          image: agent-platform-k8s-ui:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: CLERK_PUBLISHABLE_KEY
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-platform-clerk
+                  key: publishable-key
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-platform-ui
+  namespace: agent-platform-system
+spec:
+  selector:
+    app: agent-platform-ui
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -201,6 +201,99 @@ deletes all its managed namespaces and their contents; a finalizer waits for
 deletion to finish. Keep the controller running while deleting Projects. Errors
 such as name collisions and invalid generated names are logged and retried.
 
+## Kubernetes API and UI
+
+The Kubernetes application includes an initial Rust asynchronous REST API in
+`k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
+provides `GET /api/health/live`, `GET /api/health/ready`, and `GET /api/me`.
+The health endpoints report process health and do not check PostgreSQL, NATS,
+or Kubernetes. All other routes require a Clerk session token in an
+`Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
+API verifies RS256 signatures against the configured Clerk issuer's JWKS, the
+issuer, expiry, not-before time, session ID, and any authorized-party claim.
+It rejects pending sessions. Signing keys are cached for five minutes; a key
+rotation can take up to five minutes to be recognized. Authentication does not
+yet provide administrator or project authorization, which must be implemented
+before adding business operations. The UI uses Clerk sign-in and sign-up and
+calls `/api/me` with the signed-in user's session token. The Kubernetes
+application is separate from the existing .NET API and Next.js administration
+application.
+
+For local development, install Rust and Node.js, then run these commands in
+separate terminals from the repository root:
+
+```bash
+export CLERK_JWT_ISSUER='https://your-clerk-issuer.example'
+export CLERK_AUTHORIZED_PARTIES='http://localhost:5173'
+export VITE_CLERK_PUBLISHABLE_KEY='<your-clerk-publishable-key>'
+cargo run --locked --manifest-path k8s/api/Cargo.toml
+cd k8s/ui && npm ci && npm run dev
+```
+
+Use the same existing Clerk instance's issuer and publishable key, and a
+comma-separated list of exact allowed frontend origins (without trailing
+slashes); these example values are placeholders. Export the publishable key in
+the terminal running Vite. The API fails to start if either of its settings is
+absent or invalid. Configure the UI origin in the Clerk dashboard as needed.
+Health checks do not require a token. Other requests require a Clerk session
+token, for example `curl -H "Authorization: Bearer $CLERK_SESSION_TOKEN"
+http://localhost:8080/api/me`. Do not put session tokens in source control.
+
+Open the Vite URL printed in the terminal. Vite proxies `/api` to port 8080;
+the API listens on `0.0.0.0:8080` by default, configurable with
+`API_LISTEN_ADDRESS`. Run `cargo test --locked --manifest-path
+k8s/api/Cargo.toml` (requires the `openssl` executable to generate a temporary
+test key) and `npm run build` in `k8s/ui` to verify the applications.
+VS Code's rust-analyzer configuration includes both Rust crates.
+
+To build and deploy the initial Kubernetes containers:
+
+```bash
+docker build -f k8s/api/Dockerfile -t agent-platform-k8s-api:latest .
+docker build -f k8s/ui/Dockerfile -t agent-platform-k8s-ui:latest .
+export CLERK_PUBLISHABLE_KEY="$VITE_CLERK_PUBLISHABLE_KEY"
+./k8s/scripts/configure-clerk.sh
+kubectl apply -f k8s/deploy/application.yaml
+kubectl -n agent-platform-system port-forward service/agent-platform-ui 8080:8080
+```
+
+Make both images available to the cluster nodes or update the manifest with
+registry image references before applying it. Open
+`http://localhost:8080` after port forwarding. The UI container proxies
+same-origin `/api/` requests to the API Service. The Services are cluster-internal;
+`run.sh` also applies the ingress described below. The API does not yet enforce
+administrator or project authorization; implement those controls before adding
+business operations. The ConfigMap contains public configuration, not the Clerk
+secret key. The UI reads the publishable key at container startup, not build time.
+Restart the API and UI deployments after changing the ConfigMap so new values
+take effect; `run.sh` will also roll out fresh images.
+
+`configure-clerk.sh` creates the namespace if needed and creates or updates the
+Clerk ConfigMap in the current `kubectl` context. It prompts for the issuer,
+allowed frontend origins, and publishable key when they are not already set in
+`CLERK_JWT_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, and `CLERK_PUBLISHABLE_KEY`;
+`--help` lists the inputs. It does not read `.env` or restart existing
+deployments. To apply changed values without running `run.sh`, use
+`kubectl -n agent-platform-system rollout restart deployment/agent-platform-api deployment/agent-platform-ui`.
+
+For access through the K3s Traefik ingress controller, `run.sh` applies the
+ingress automatically. For a manual deployment, apply the ingress after
+deploying the application:
+
+```bash
+kubectl apply -f k8s/deploy/ingress.yaml
+```
+
+Point the host configured in `k8s/deploy/ingress.yaml` at the ingress
+controller's reachable address, then open `http://<ingress-host>/`. Requests to `/api` and its subpaths go
+directly to the API Service without rewriting the path; all other paths go to
+the UI Service. For example, `/api/health/ready` returns the API readiness
+response. The ingress uses the `traefik` ingress class and plain HTTP for local
+development; change the host and ingress class for your environment. Configure
+TLS and appropriate authorization before exposing the application beyond a trusted
+local environment. The existing UI port-forward remains available without applying
+the ingress; its origin must also be allowed by Clerk and the API.
+
 ## Project layout
 
 ```text
@@ -223,7 +316,7 @@ tests/
   AgentPlatform.UnitTests/
   AgentPlatform.IntegrationTests/
 docker-compose.yml              Local application and infrastructure stack
-run.sh                          Starts the local stack and deploys the Project controller to K3s
+run.sh                          Starts the local stack and deploys the Kubernetes services to K3s
 AGENTS.md                       Repository instructions for coding agents
 docs/design/                    Architecture and design records
 ```
@@ -249,8 +342,17 @@ The control plane is deny-by-default. Set `ADMINISTRATION__BOOTSTRAP_ADMIN_CLERK
 
 To enable the dedicated administration chat, create a normal project agent named Jim, grant it the required platform MCP tools, create an API key for it in **Agents → API keys**, then set its UUID as `JIM_AGENT_ID` and the generated key as `JIM_AGENT_API_KEY` in `.env`. The API key is server-only and must not use a `NEXT_PUBLIC_` prefix. Rebuild the administration image after changing either value.
 
+Before running `run.sh`, create the namespace and `agent-platform-clerk`
+ConfigMap as shown in [Kubernetes API and UI](#kubernetes-api-and-ui), using
+your existing Clerk issuer and the origins permitted to obtain session tokens.
+For an ingress, include its actual UI origin in `CLERK_AUTHORIZED_PARTIES`.
+Existing ConfigMaps must be updated with the `publishable-key` field as shown
+above. The script checks that the ConfigMap and publishable key exist before
+starting Compose services.
+
 Build and start the Compose services, then build and import the Project
-controller image into local K3s, install the CRD, and deploy the controller:
+controller, Kubernetes API, and UI images into local K3s and deploy the CRD,
+controller, application, and ingress:
 
 ```bash
 ./run.sh -d
@@ -258,10 +360,10 @@ docker compose ps
 ```
 
 `run.sh` deploys to the cluster selected by the current `kubectl` context; it
-does not create the example Project. The image is imported only into the local
+does not create the example Project. The images are imported only into the local
 K3s node, so multi-node clusters need a registry or image distribution to every
-eligible node. The script waits for the CRD and controller rollout and exits
-with an error if either fails. Compose services may already be running if a
+eligible node. The script waits for the CRD and all three deployment rollouts
+and exits with an error if any fails. Compose services may already be running if a
 later Kubernetes deployment step fails.
 
 ### Knowledge bases

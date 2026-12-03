@@ -4,6 +4,7 @@
 **/bin
 **/obj
 **/target
+**/dist
 **/node_modules
 **/.next
 .env
