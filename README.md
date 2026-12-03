@@ -205,7 +205,8 @@ such as name collisions and invalid generated names are logged and retried.
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
 `k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
-provides `GET /api/health/live`, `GET /api/health/ready`, and `GET /api/me`.
+provides `GET /api/health/live`, `GET /api/health/ready`, `GET /api/me`,
+`GET /api/projects`, and `GET /api/projects/{namespace}/{name}`.
 The health endpoints report process health and do not check PostgreSQL, NATS,
 or Kubernetes. All other routes require a Clerk session token in an
 `Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
@@ -214,8 +215,13 @@ issuer, expiry, not-before time, session ID, and any authorized-party claim.
 It rejects pending sessions. Signing keys are cached for five minutes; a key
 rotation can take up to five minutes to be recognized. Authentication does not
 yet provide administrator or project authorization, which must be implemented
-before adding business operations. The UI uses Clerk sign-in and sign-up and
-calls `/api/me` with the signed-in user's session token. The Kubernetes
+before adding other business operations. Every signed-in user can read all
+Kubernetes `Project` resources across the cluster, including their display
+names, source namespaces, and agent namespace resource limits. These resources
+are separate from platform projects in PostgreSQL; there is no synchronization.
+The API uses a dedicated service account with only `get` and `list` permissions
+for Projects. The UI uses Clerk sign-in and sign-up, shows a project list and
+details, and calls the API with the signed-in user's session token. The Kubernetes
 application is separate from the existing .NET API and Next.js administration
 application.
 

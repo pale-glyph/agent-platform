@@ -274,7 +274,12 @@ mod tests {
                 StatusCode::OK
             );
         }
-        for path in ["/api/me", "/api/unknown"] {
+        for path in [
+            "/api/me",
+            "/api/unknown",
+            "/api/projects",
+            "/api/projects/default/one",
+        ] {
             assert_eq!(
                 router
                     .clone()

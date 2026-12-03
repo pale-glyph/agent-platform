@@ -2,6 +2,7 @@ import { ClerkProvider, Show, SignInButton, SignUpButton, UserButton, useAuth } 
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router'
+import { ProjectDetails, Projects } from './projects'
 import './style.css'
 
 function Overview() {
@@ -57,7 +58,7 @@ function App() {
           <Link to="/" className="font-bold tracking-tight">Agent Platform</Link>
           <div className="flex items-center gap-4">
             <Show when="signed-in">
-              <nav aria-label="Main navigation"><NavLink to="/" end className="rounded px-3 py-2 text-sm font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Overview</NavLink></nav>
+              <nav aria-label="Main navigation"><NavLink to="/" end className="rounded px-3 py-2 text-sm font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Overview</NavLink><NavLink to="/projects" className="rounded px-3 py-2 text-sm font-medium text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Projects</NavLink></nav>
               <UserButton />
             </Show>
             <Show when="signed-out">
@@ -69,7 +70,7 @@ function App() {
       </header>
       <main className="mx-auto max-w-6xl px-6 py-12">
         {!isLoaded ? <p role="status">Loading authentication…</p> : <>
-          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="*" element={<NotFound />} /></Routes></Show>
+          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:namespace/:name" element={<ProjectDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
           <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-slate-600">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="mt-6 rounded bg-indigo-700 px-4 py-2 font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Sign in</button></SignInButton></section></Show>
         </>}
       </main>
