@@ -1,9 +1,10 @@
-import { ClerkProvider, Show, SignInButton, SignUpButton, UserButton, useAuth } from '@clerk/react'
+import { ClerkProvider, Show, SignInButton, useAuth } from '@clerk/react'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, NavLink, Route, Routes } from 'react-router'
-import { AgentNamespaceDetails, ProjectDetails, Projects } from './projects'
+import { BrowserRouter, Link, Route, Routes } from 'react-router'
+import { AgentNamespaceDetails, ProjectDetails, ProjectSection, Projects } from './projects'
 import { Breadcrumbs } from './breadcrumbs'
+import { Shell } from './shell'
 import './style.css'
 
 function Overview() {
@@ -39,9 +40,9 @@ function Overview() {
       <p className="text-sm font-semibold uppercase tracking-widest text-[#95e8b4]">Workspace</p>
       <h1 id="overview-title" className="mt-2 text-3xl font-semibold tracking-tight">Platform overview</h1>
       <p className="mt-3 max-w-2xl text-[#c0cbd8]">Manage projects and agents from your workspace.</p>
-      <div className="mt-8 rounded-xl border border-[#334155] bg-[#1e293b] p-6 shadow-sm">
-        <h2 className="font-semibold text-[#e2e8f0]">API status</h2>
-        <p role="status" aria-live="polite" className="mt-2 text-sm text-[#c0cbd8]">{status}</p>
+      <div className="overview-grid">
+        <Link to="/projects" className="overview-card"><span className="overview-card-icon" aria-hidden="true">▦</span><strong>Projects</strong><span>Open a project to manage its agents, roles, and LLMs.</span><span className="overview-card-action">View projects →</span></Link>
+        <div className="overview-card"><span className="overview-card-icon" aria-hidden="true">◉</span><strong>API status</strong><span role="status" aria-live="polite">{status}</span></div>
       </div>
     </section>
   )
@@ -54,29 +55,21 @@ function NotFound() {
 function App() {
   const { isLoaded } = useAuth()
   return (
-    <div className="min-h-screen bg-[#0f172a] text-[#e2e8f0]">
-      <header className="border-b border-[#334155] bg-[#1e293b]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-5">
-          <Link to="/" className="brand font-bold tracking-tight"><span className="brand-mark" aria-hidden="true">AP</span>Agent Platform</Link>
-          <div className="flex items-center gap-4">
-            <Show when="signed-in">
-              <nav aria-label="Main navigation"><NavLink to="/" end className="rounded px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Overview</NavLink><NavLink to="/projects" className="rounded px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Projects</NavLink></nav>
-              <UserButton />
-            </Show>
-            <Show when="signed-out">
-              <SignInButton mode="modal"><button className="rounded px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign in</button></SignInButton>
-              <SignUpButton mode="modal"><button className="rounded bg-[#95e8b4] px-3 py-2 text-sm font-medium text-[#102218] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign up</button></SignUpButton>
-            </Show>
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-6 py-12">
-        {!isLoaded ? <p role="status">Loading authentication…</p> : <>
-          <Show when="signed-in"><Routes><Route path="/" element={<Overview />} /><Route path="/projects" element={<Projects />} /><Route path="/projects/:name" element={<ProjectDetails />} /><Route path="/projects/:name/agent-namespaces/:agentNamespace" element={<AgentNamespaceDetails />} /><Route path="*" element={<NotFound />} /></Routes></Show>
-          <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-[#c0cbd8]">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="mt-6 rounded bg-[#95e8b4] px-4 py-2 font-medium text-[#102218] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Sign in</button></SignInButton></section></Show>
-        </>}
-      </main>
-    </div>
+    <Shell>
+      {!isLoaded ? <p role="status">Loading authentication…</p> : <>
+        <Show when="signed-in"><Routes>
+          <Route path="/" element={<Overview />} />
+          <Route path="/projects" element={<Projects />} />
+          <Route path="/projects/:name" element={<ProjectDetails />} />
+          <Route path="/projects/:name/roles" element={<ProjectSection section="roles" />} />
+          <Route path="/projects/:name/llms" element={<ProjectSection section="llms" />} />
+          <Route path="/projects/:name/agent-namespaces" element={<ProjectSection section="agent-namespaces" />} />
+          <Route path="/projects/:name/agent-namespaces/:agentNamespace" element={<AgentNamespaceDetails />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes></Show>
+        <Show when="signed-out"><section><h1 className="text-3xl font-semibold">Sign in to Agent Platform</h1><p className="mt-3 text-slate-300">Use your account to access the administration application.</p><SignInButton mode="modal"><button className="auth-button mt-6">Sign in</button></SignInButton></section></Show>
+      </>}
+    </Shell>
   )
 }
 

@@ -70,13 +70,34 @@ export function ProjectDetails() {
         <div><dt className="text-sm text-[#c0cbd8]">Project ID</dt><dd className="mt-1 font-medium">{state.value.name}</dd></div>
         <div><dt className="text-sm text-[#c0cbd8]">Created</dt><dd className="mt-1 font-medium">{state.value.createdAt ? new Date(state.value.createdAt).toLocaleString() : 'Not available'}</dd></div>
       </dl>
-      <Roles key={name} project={name} />
-      <Llms key={name} project={name} />
-      <h2 className="mt-8 text-xl font-semibold">Agent namespaces</h2>
-      {state.value.agentNamespaces.length === 0 ? <p className="mt-4 text-[#c0cbd8]">No agent namespaces configured.</p> :
-        <ul className="mt-4 space-y-3">{state.value.agentNamespaces.map(item => <li key={item.name}>
-          <Link className="block rounded-xl border border-[#334155] bg-[#1e293b] p-5 text-[#95e8b4] hover:border-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]" to={`/projects/${encodeURIComponent(name)}/agent-namespaces/${encodeURIComponent(item.name)}`}>{item.name}</Link>
-        </li>)}</ul>}
+      <div className="overview-grid">
+        <Link className="overview-card" to={`/projects/${encodeURIComponent(name)}/agent-namespaces`}><span className="overview-card-icon" aria-hidden="true">◈</span><strong>Agent namespaces</strong><span>View agents and services in this project.</span><span className="overview-card-action">Open namespaces →</span></Link>
+        <Link className="overview-card" to={`/projects/${encodeURIComponent(name)}/roles`}><span className="overview-card-icon" aria-hidden="true">◎</span><strong>Agent roles</strong><span>Define responsibilities and system instructions.</span><span className="overview-card-action">Manage roles →</span></Link>
+        <Link className="overview-card" to={`/projects/${encodeURIComponent(name)}/llms`}><span className="overview-card-icon" aria-hidden="true">◇</span><strong>LLMs</strong><span>Manage endpoints, models, and credential references.</span><span className="overview-card-action">Manage LLMs →</span></Link>
+      </div>
+    </>}
+  </section>
+}
+
+
+export function ProjectSection({ section }: { section: 'roles' | 'llms' | 'agent-namespaces' }) {
+  const { name = '' } = useParams()
+  const state = useApi<Project>(`/api/projects/${encodeURIComponent(name)}`)
+  const title = section === 'roles' ? 'Agent roles' : section === 'llms' ? 'LLMs' : 'Agent namespaces'
+  const base = `/projects/${encodeURIComponent(name)}`
+  return <section aria-label={title}>
+    <Breadcrumbs items={[{ label: 'Projects', to: '/projects' }, { label: state.kind === 'ready' ? state.value.displayName : name, to: base }, { label: title }]} />
+    {state.kind === 'loading' && <p role="status">Loading project…</p>}
+    {state.kind === 'error' && <p className="text-[#ffb9c6]" role="alert">{state.message}</p>}
+    {state.kind === 'ready' && <>
+      {section === 'roles' && <Roles key={name} project={name} />}
+      {section === 'llms' && <Llms key={name} project={name} />}
+      {section === 'agent-namespaces' && <><p className="section-eyebrow">Project</p><h1 className="section-title">Agent namespaces</h1><p className="section-intro">View agents and services in this project.</p>
+        {state.value.agentNamespaces.length === 0 ? <p className="mt-8 text-[#c0cbd8]">No agent namespaces configured.</p> :
+          <ul className="mt-8 space-y-3">{state.value.agentNamespaces.map(item => <li key={item.name}>
+            <Link className="namespace-row" to={`${base}/agent-namespaces/${encodeURIComponent(item.name)}`}><span><strong>{item.name}</strong><small>Agent namespace</small></span><span aria-hidden="true">→</span></Link>
+          </li>)}</ul>}
+      </>}
     </>}
   </section>
 }
@@ -101,7 +122,7 @@ export function AgentNamespaceDetails() {
   const project = `/projects/${encodeURIComponent(name)}`
   const state = useApi<NamespaceDetails>(`/api${project}/agent-namespaces/${encodeURIComponent(agentNamespace)}`, refresh)
   return <section aria-labelledby="namespace-title">
-    <Breadcrumbs items={[{ label: 'Projects', to: '/projects' }, { label: name, to: project }, { label: agentNamespace }]} />
+    <Breadcrumbs items={[{ label: 'Projects', to: '/projects' }, { label: name, to: project }, { label: 'Agent namespaces', to: `${project}/agent-namespaces` }, { label: agentNamespace }]} />
     <div className="mt-5 flex flex-wrap items-center justify-between gap-4"><h1 id="namespace-title" className="text-3xl font-semibold tracking-tight">{agentNamespace}</h1>
       <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={state.kind === 'loading'} className="rounded border border-[#4e8b65] px-4 py-2 text-sm font-medium text-[#95e8b4] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]">Refresh</button></div>
     {state.kind === 'loading' && <p className="mt-8" role="status">Loading agents and services…</p>}

@@ -64,8 +64,8 @@ export function Llms({ project }: { project: string }) {
     finally { setBusy(false) }
   }
   const models = draft.modelLines.split('\n').map(s => s.trim()).filter(Boolean)
-  return <section className="mt-10" aria-labelledby="llms-heading">
-    <div className="flex flex-wrap items-center justify-between gap-4"><h2 id="llms-heading" className="text-xl font-semibold">LLMs</h2><div className="flex gap-2"><button className={button} type="button" disabled={busy} onClick={() => { setLoading(true); setError(''); void load().catch(() => setError('LLMs could not be loaded.')).finally(() => setLoading(false)) }}>Refresh</button><button className={button} type="button" disabled={busy} onClick={() => { setEditing(null); setDraft(blank); setOpen(true); setError(''); setMessage('') }}>New LLM</button></div></div>
+  return <section className="resource-page" aria-labelledby="llms-heading">
+    <div className="flex flex-wrap items-center justify-between gap-4"><h1 id="llms-heading" className="section-title">LLMs</h1><div className="flex gap-2"><button className={button} type="button" disabled={busy} onClick={() => { setLoading(true); setError(''); void load().catch(() => setError('LLMs could not be loaded.')).finally(() => setLoading(false)) }}>Refresh</button><button className={button} type="button" disabled={busy} onClick={() => { setEditing(null); setDraft(blank); setOpen(true); setError(''); setMessage('') }}>New LLM</button></div></div>
     <p className="mt-2 text-sm text-[#c0cbd8]">Configure an endpoint, models, and a credential reference for this project.</p>
     {message && <p className="mt-4 text-[#95e8b4]" role="status">{message}</p>}{error && <p className="mt-4 text-[#ffb9c6]" role="alert">{error}</p>}
     {open && <form className="mt-4 grid gap-3 rounded-xl border border-[#334155] bg-[#1e293b] p-5" onSubmit={event => void save(event)}>

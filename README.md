@@ -235,7 +235,9 @@ namespaces are independent. Kubernetes namespace RBAC controls access to these
 resources; the CRD itself can also be created in other namespaces. Deleting a
 project also deletes the roles in its project namespace.
 
-The project page can list, create, edit, and delete these roles through the API.
+The project workspace has sidebar navigation for its overview, agent namespaces,
+agent roles, and LLMs. The agent roles page can list, create, edit, and delete
+roles through the API.
 The API exposes `GET` and `POST /api/projects/{project}/roles` and
 `PATCH` and `DELETE /api/projects/{project}/roles/{name}`.
 All signed-in users can read and manage roles across all projects. This is the
