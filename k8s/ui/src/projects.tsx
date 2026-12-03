@@ -20,7 +20,7 @@ function useApi<T>(path: string, refresh = 0): LoadState<T> {
         if (response.status === 404) throw new Error('Project or agent namespace not found.')
         if (response.status === 409) throw new Error('A namespace is not owned by this project.')
         if (response.status === 401) throw new Error('Your session could not be verified. Please sign in again.')
-        if (!response.ok) throw new Error('Projects are unavailable. Please try again later.')
+        if (!response.ok) throw new Error('The requested data is unavailable. Please try again later.')
         const value: T = await response.json()
         if (!controller.signal.aborted) setState({ kind: 'ready', value })
       } catch (error) {
