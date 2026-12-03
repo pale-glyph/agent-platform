@@ -19,6 +19,9 @@ pub struct Project {
     name: String,
     display_name: String,
     created_at: Option<String>,
+    agent_namespaces: Vec<AgentNamespace>,
+    #[serde(skip)]
+    uid: Option<String>,
 }
 #[derive(Deserialize)]
 struct KubeProject {
@@ -30,11 +33,41 @@ struct KubeProject {
 struct Metadata {
     name: String,
     creation_timestamp: Option<String>,
+    uid: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Spec {
     name: String,
+    #[serde(default)]
+    agent_namespaces: Vec<AgentNamespace>,
+}
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AgentNamespace {
+    name: String,
+}
+#[derive(Debug, Serialize)]
+pub struct Member {
+    name: String,
+    health: Health,
+}
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Health {
+    Healthy,
+    Unhealthy,
+    Unknown,
+}
+#[derive(Debug, Serialize)]
+pub struct NamespaceDetails {
+    name: String,
+    agents: Option<Vec<Member>>,
+    services: Option<Vec<Member>>,
+}
+pub enum NamespaceLookup {
+    Found(NamespaceDetails),
+    NotFound,
+    OwnershipConflict,
 }
 impl From<KubeProject> for Project {
     fn from(p: KubeProject) -> Self {
@@ -42,6 +75,8 @@ impl From<KubeProject> for Project {
             name: p.metadata.name,
             display_name: p.spec.name,
             created_at: p.metadata.creation_timestamp,
+            agent_namespaces: p.spec.agent_namespaces,
+            uid: p.metadata.uid,
         }
     }
 }
@@ -60,6 +95,7 @@ struct ListMetadata {
 pub trait ProjectSource: Send + Sync {
     async fn list(&self) -> Result<Vec<Project>, BoxError>;
     async fn get(&self, name: &str) -> Result<Option<Project>, BoxError>;
+    async fn namespace(&self, project: &str, name: &str) -> Result<NamespaceLookup, BoxError>;
 }
 
 pub struct KubernetesProjects;
@@ -97,6 +133,10 @@ impl ProjectSource for KubernetesProjects {
     async fn get(&self, name: &str) -> Result<Option<Project>, BoxError> {
         let (client, base, token) = Self::client().await?;
         get_project(&client, &base, &token, name).await
+    }
+    async fn namespace(&self, project: &str, name: &str) -> Result<NamespaceLookup, BoxError> {
+        let (client, base, token) = Self::client().await?;
+        get_namespace_details(&client, &base, &token, project, name).await
     }
 }
 
@@ -151,6 +191,120 @@ async fn get_project(
     ))
 }
 
+// Translate infrastructure readiness into application health. A missing readiness
+// condition is unknown, never implicitly healthy.
+fn health(item: &serde_json::Value) -> Health {
+    if !item["metadata"]["deletionTimestamp"].is_null() {
+        return Health::Unhealthy;
+    }
+    match item
+        .pointer("/status/conditions")
+        .and_then(|v| v.as_array())
+        .and_then(|conditions| conditions.iter().find(|c| c["type"] == "Ready"))
+        .and_then(|condition| condition["status"].as_str())
+    {
+        Some("True") => Health::Healthy,
+        Some("False") => Health::Unhealthy,
+        _ => Health::Unknown,
+    }
+}
+async fn members(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    ns: &str,
+    uid: &str,
+) -> Result<Result<Option<Vec<Member>>, ()>, BoxError> {
+    let response = client
+        .get(format!("{base}/api/v1/namespaces/{ns}"))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(Ok(None));
+    }
+    let resource: serde_json::Value = response.error_for_status()?.json().await?;
+    if resource
+        .pointer("/metadata/labels/paleglyph.com~1project-uid")
+        .and_then(|v| v.as_str())
+        != Some(uid)
+    {
+        return Ok(Err(()));
+    }
+    let mut result = Vec::new();
+    let mut continuation = String::new();
+    loop {
+        let page: serde_json::Value = client
+            .get(format!("{base}/api/v1/namespaces/{ns}/pods"))
+            .bearer_auth(token)
+            .query(&[("limit", "200"), ("continue", continuation.as_str())])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        for item in page["items"].as_array().ok_or("Missing list items")? {
+            let name = item
+                .pointer("/metadata/name")
+                .and_then(|v| v.as_str())
+                .ok_or("Missing name")?;
+            result.push(Member {
+                name: name.to_owned(),
+                health: health(item),
+            });
+        }
+        continuation = page
+            .pointer("/metadata/continue")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        if continuation.is_empty() {
+            break;
+        }
+    }
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Ok(Some(result)))
+}
+async fn get_namespace_details(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    project: &str,
+    name: &str,
+) -> Result<NamespaceLookup, BoxError> {
+    let Some(project_data) = get_project(client, base, token, project).await? else {
+        return Ok(NamespaceLookup::NotFound);
+    };
+    if !project_data
+        .agent_namespaces
+        .iter()
+        .any(|entry| entry.name == name)
+    {
+        return Ok(NamespaceLookup::NotFound);
+    }
+    let uid = project_data
+        .uid
+        .filter(|uid| !uid.is_empty())
+        .ok_or("Project UID missing")?;
+    let agent_ns = format!("{project}--{name}");
+    let service_ns = format!("{agent_ns}--services");
+    if !dns_label(&agent_ns) || !dns_label(&service_ns) {
+        return Err("Invalid generated namespace name".into());
+    }
+    let agents = match members(client, base, token, &agent_ns, &uid).await? {
+        Ok(value) => value,
+        Err(()) => return Ok(NamespaceLookup::OwnershipConflict),
+    };
+    let services = match members(client, base, token, &service_ns, &uid).await? {
+        Ok(value) => value,
+        Err(()) => return Ok(NamespaceLookup::OwnershipConflict),
+    };
+    Ok(NamespaceLookup::Found(NamespaceDetails {
+        name: name.to_owned(),
+        agents,
+        services,
+    }))
+}
 #[derive(Clone)]
 pub struct ProjectsState {
     source: Arc<dyn ProjectSource>,
@@ -199,10 +353,32 @@ async fn detail(State(state): State<ProjectsState>, Path(name): Path<String>) ->
         Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Projects unavailable"),
     }
 }
+async fn namespace_detail(
+    State(state): State<ProjectsState>,
+    Path((project, name)): Path<(String, String)>,
+) -> Response {
+    if !dns_subdomain(&project) || !dns_label(&name) {
+        return problem(StatusCode::BAD_REQUEST, "Invalid identifier");
+    }
+    match state.source.namespace(&project, &name).await {
+        Ok(NamespaceLookup::Found(value)) => Json(value).into_response(),
+        Ok(NamespaceLookup::NotFound) => {
+            problem(StatusCode::NOT_FOUND, "Agent namespace not found")
+        }
+        Ok(NamespaceLookup::OwnershipConflict) | Err(_) => problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agent namespace unavailable",
+        ),
+    }
+}
 pub fn routes(state: ProjectsState) -> Router {
     Router::new()
         .route("/api/projects", get(list))
         .route("/api/projects/{name}", get(detail))
+        .route(
+            "/api/projects/{project}/agent-namespaces/{name}",
+            get(namespace_detail),
+        )
         .with_state(state)
 }
 
@@ -221,6 +397,8 @@ mod tests {
             name: "one".into(),
             display_name: "Project One".into(),
             created_at: None,
+            agent_namespaces: vec![],
+            uid: None,
         }
     }
     #[async_trait]
@@ -238,6 +416,19 @@ mod tests {
             } else {
                 Ok((name == "one").then(sample))
             }
+        }
+        async fn namespace(&self, project: &str, name: &str) -> Result<NamespaceLookup, BoxError> {
+            if self.fail {
+                return Err("unavailable".into());
+            }
+            if project != "one" || name != "worker" {
+                return Ok(NamespaceLookup::NotFound);
+            }
+            Ok(NamespaceLookup::Found(NamespaceDetails {
+                name: name.into(),
+                agents: Some(vec![]),
+                services: None,
+            }))
         }
     }
     fn router(fail: bool) -> Router {
@@ -260,7 +451,7 @@ mod tests {
         assert_eq!(body["items"][0]["displayName"], "Project One");
         assert_eq!(
             body["items"][0],
-            json!({"name":"one","displayName":"Project One","createdAt":null})
+            json!({"name":"one","displayName":"Project One","createdAt":null,"agentNamespaces":[]})
         );
         assert_eq!(
             request(router(false), "/api/projects/one").await.status(),
@@ -293,7 +484,7 @@ mod tests {
         let response = serde_json::to_value(Project::from(object)).unwrap();
         assert_eq!(
             response,
-            json!({"name":"one","displayName":"Project One","createdAt":null})
+            json!({"name":"one","displayName":"Project One","createdAt":null,"agentNamespaces":[{"name":"worker"}]})
         );
     }
 
