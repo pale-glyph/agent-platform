@@ -6,7 +6,7 @@ type AgentNamespace = { name: string; resourceLimits: { cpu: string; memory: str
 type Project = { name: string; namespace: string; displayName: string; createdAt: string | null; agentNamespaces: AgentNamespace[] }
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T }
 
-function useApi<T>(path: string): LoadState<T> {
+function useApi<T>(path: string, refresh = 0): LoadState<T> {
   const { getToken, userId } = useAuth()
   const [state, setState] = useState<LoadState<T>>({ kind: 'loading' })
   useEffect(() => {
@@ -17,7 +17,8 @@ function useApi<T>(path: string): LoadState<T> {
         const token = await getToken()
         if (!token) throw new Error('Please sign in again.')
         const response = await fetch(path, { signal: controller.signal, headers: { Authorization: `Bearer ${token}` } })
-        if (response.status === 404) throw new Error('Project not found.')
+        if (response.status === 404) throw new Error('Project or agent namespace not found.')
+        if (response.status === 409) throw new Error('A namespace is not owned by this project.')
         if (response.status === 401) throw new Error('Your session could not be verified. Please sign in again.')
         if (!response.ok) throw new Error('Projects are unavailable. Please try again later.')
         const value: T = await response.json()
@@ -28,7 +29,7 @@ function useApi<T>(path: string): LoadState<T> {
     }
     void load()
     return () => controller.abort()
-  }, [path, getToken, userId])
+  }, [path, getToken, userId, refresh])
   return state
 }
 
@@ -67,7 +68,36 @@ export function ProjectDetails() {
       </dl>
       <h2 className="mt-8 text-xl font-semibold">Agent namespaces</h2>
       {state.value.agentNamespaces.length === 0 ? <p className="mt-4 text-slate-600">No agent namespaces configured.</p> :
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th scope="col" className="p-4">Name</th><th scope="col" className="p-4">CPU limit</th><th scope="col" className="p-4">Memory limit</th></tr></thead><tbody>{state.value.agentNamespaces.map(agent => <tr key={agent.name} className="border-t border-slate-200"><td className="p-4">{agent.name}</td><td className="p-4">{agent.resourceLimits.cpu}</td><td className="p-4">{agent.resourceLimits.memory}</td></tr>)}</tbody></table></div>}
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th scope="col" className="p-4">Name</th><th scope="col" className="p-4">CPU limit</th><th scope="col" className="p-4">Memory limit</th></tr></thead><tbody>{state.value.agentNamespaces.map(agent => <tr key={agent.name} className="border-t border-slate-200"><td className="p-4"><Link className="font-medium text-indigo-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700" to={`/projects/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/agent-namespaces/${encodeURIComponent(agent.name)}`}>{agent.name}</Link></td><td className="p-4">{agent.resourceLimits.cpu}</td><td className="p-4">{agent.resourceLimits.memory}</td></tr>)}</tbody></table></div>}
     </>}
+  </section>
+}
+
+
+type Pod = { name: string; phase: string; readyContainers: number; totalContainers: number; restarts: number }
+type NamespacePods = { namespace: string; exists: boolean; pods: Pod[] }
+type AgentPods = { agent: NamespacePods; services: NamespacePods }
+
+function PodsTable({ title, data }: { title: string; data: NamespacePods }) {
+  return <section className="mt-8" aria-label={title}>
+    <h2 className="text-xl font-semibold">{title}</h2>
+    <p className="mt-1 text-sm text-slate-600">Namespace: {data.namespace}</p>
+    {!data.exists ? <p className="mt-4 text-slate-600">Namespace has not been created.</p> : data.pods.length === 0 ? <p className="mt-4 text-slate-600">No pods found.</p> :
+      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th scope="col" className="p-4">Pod</th><th scope="col" className="p-4">Phase</th><th scope="col" className="p-4">Ready containers</th><th scope="col" className="p-4">Restarts</th></tr></thead><tbody>{data.pods.map(pod => <tr key={pod.name} className="border-t border-slate-200"><td className="p-4">{pod.name}</td><td className="p-4">{pod.phase}</td><td className="p-4">{pod.readyContainers} / {pod.totalContainers}</td><td className="p-4">{pod.restarts}</td></tr>)}</tbody></table></div>}
+  </section>
+}
+
+export function AgentNamespaceDetails() {
+  const { namespace = '', name = '', agent = '' } = useParams()
+  const [refresh, setRefresh] = useState(0)
+  const base = `/projects/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`
+  const state = useApi<AgentPods>(`/api${base}/agent-namespaces/${encodeURIComponent(agent)}/pods`, refresh)
+  return <section aria-labelledby="agent-namespace-title">
+    <Link to={base} className="text-sm font-medium text-indigo-700 underline">← Project details</Link>
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-4"><h1 id="agent-namespace-title" className="text-3xl font-semibold tracking-tight">{agent}</h1>
+      <button type="button" onClick={() => setRefresh(value => value + 1)} disabled={state.kind === 'loading'} className="rounded border border-indigo-700 px-4 py-2 text-sm font-medium text-indigo-700 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">Refresh</button></div>
+    {state.kind === 'loading' && <p className="mt-8" role="status">Loading pod status…</p>}
+    {state.kind === 'error' && <p className="mt-8 text-red-700" role="alert">{state.message}</p>}
+    {state.kind === 'ready' && <><PodsTable title="Agent pods" data={state.value.agent} /><PodsTable title="Service pods" data={state.value.services} /></>}
   </section>
 }

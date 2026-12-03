@@ -33,6 +33,8 @@ pub struct Project {
     display_name: String,
     created_at: Option<String>,
     agent_namespaces: Vec<AgentNamespace>,
+    #[serde(skip)]
+    uid: Option<String>,
 }
 #[derive(Deserialize)]
 struct KubeProject {
@@ -45,6 +47,7 @@ struct Metadata {
     name: String,
     namespace: String,
     creation_timestamp: Option<String>,
+    uid: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +64,7 @@ impl From<KubeProject> for Project {
             display_name: p.spec.name,
             created_at: p.metadata.creation_timestamp,
             agent_namespaces: p.spec.agent_namespaces,
+            uid: p.metadata.uid,
         }
     }
 }
@@ -79,6 +83,35 @@ struct ListMetadata {
 pub trait ProjectSource: Send + Sync {
     async fn list(&self) -> Result<Vec<Project>, BoxError>;
     async fn get(&self, namespace: &str, name: &str) -> Result<Option<Project>, BoxError>;
+    async fn pods(&self, namespace: &str, name: &str, agent: &str) -> Result<PodLookup, BoxError>;
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodStatus {
+    name: String,
+    phase: String,
+    ready_containers: usize,
+    total_containers: usize,
+    restarts: u64,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamespacePods {
+    namespace: String,
+    exists: bool,
+    pods: Vec<PodStatus>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPods {
+    agent: NamespacePods,
+    services: NamespacePods,
+}
+pub enum PodLookup {
+    Found(AgentPods),
+    NotFound,
+    OwnershipConflict,
 }
 
 pub struct KubernetesProjects;
@@ -116,6 +149,10 @@ impl ProjectSource for KubernetesProjects {
     async fn get(&self, namespace: &str, name: &str) -> Result<Option<Project>, BoxError> {
         let (client, base, token) = Self::client().await?;
         get_project(&client, &base, &token, namespace, name).await
+    }
+    async fn pods(&self, namespace: &str, name: &str, agent: &str) -> Result<PodLookup, BoxError> {
+        let (client, base, token) = Self::client().await?;
+        get_agent_pods(&client, &base, &token, namespace, name, agent).await
     }
 }
 
@@ -170,6 +207,142 @@ async fn get_project(
             .into(),
     ))
 }
+
+async fn namespace_pods(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    namespace: &str,
+    project_uid: &str,
+) -> Result<Option<NamespacePods>, BoxError> {
+    let response = client
+        .get(format!("{base}/api/v1/namespaces/{namespace}"))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(Some(NamespacePods {
+            namespace: namespace.into(),
+            exists: false,
+            pods: vec![],
+        }));
+    }
+    let namespace_object: serde_json::Value = response.error_for_status()?.json().await?;
+    if namespace_object
+        .pointer("/metadata/labels/paleglyph.com~1project-uid")
+        .and_then(|v| v.as_str())
+        != Some(project_uid)
+    {
+        return Ok(None);
+    }
+    let mut continuation = String::new();
+    let mut pods = Vec::new();
+    loop {
+        let response: serde_json::Value = client
+            .get(format!("{base}/api/v1/namespaces/{namespace}/pods"))
+            .bearer_auth(token)
+            .query(&[("limit", "200"), ("continue", continuation.as_str())])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let items = response["items"]
+            .as_array()
+            .ok_or("Missing pod list items")?;
+        for item in items {
+            let name = item
+                .pointer("/metadata/name")
+                .and_then(|v| v.as_str())
+                .ok_or("Missing pod name")?;
+            let terminating = item
+                .pointer("/metadata/deletionTimestamp")
+                .is_some_and(|v| !v.is_null());
+            let statuses = item
+                .pointer("/status/containerStatuses")
+                .and_then(|v| v.as_array());
+            let ready = statuses.map_or(0, |s| {
+                s.iter()
+                    .filter(|v| v["ready"].as_bool() == Some(true))
+                    .count()
+            });
+            let restarts = statuses.map_or(0, |s| {
+                s.iter()
+                    .filter_map(|v| v["restartCount"].as_u64())
+                    .fold(0u64, u64::saturating_add)
+            });
+            let total = item
+                .pointer("/spec/containers")
+                .and_then(|v| v.as_array())
+                .map_or(0, Vec::len);
+            let phase = if terminating {
+                "Terminating"
+            } else {
+                item.pointer("/status/phase")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Unknown")
+            };
+            pods.push(PodStatus {
+                name: name.into(),
+                phase: phase.into(),
+                ready_containers: ready,
+                total_containers: total,
+                restarts,
+            });
+        }
+        continuation = response
+            .pointer("/metadata/continue")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        if continuation.is_empty() {
+            break;
+        }
+    }
+    pods.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Some(NamespacePods {
+        namespace: namespace.into(),
+        exists: true,
+        pods,
+    }))
+}
+
+async fn get_agent_pods(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    namespace: &str,
+    name: &str,
+    agent: &str,
+) -> Result<PodLookup, BoxError> {
+    let Some(project) = get_project(client, base, token, namespace, name).await? else {
+        return Ok(PodLookup::NotFound);
+    };
+    if !project
+        .agent_namespaces
+        .iter()
+        .any(|entry| entry.name == agent)
+    {
+        return Ok(PodLookup::NotFound);
+    }
+    let uid = project
+        .uid
+        .filter(|uid| !uid.is_empty())
+        .ok_or("Project UID missing")?;
+    let agent_namespace = format!("{name}--{agent}");
+    let services_namespace = format!("{agent_namespace}--services");
+    if !dns_label(&agent_namespace) || !dns_label(&services_namespace) {
+        return Err("Invalid generated namespace name".into());
+    }
+    let Some(agent) = namespace_pods(client, base, token, &agent_namespace, &uid).await? else {
+        return Ok(PodLookup::OwnershipConflict);
+    };
+    let Some(services) = namespace_pods(client, base, token, &services_namespace, &uid).await?
+    else {
+        return Ok(PodLookup::OwnershipConflict);
+    };
+    Ok(PodLookup::Found(AgentPods { agent, services }))
+}
 #[derive(Clone)]
 pub struct ProjectsState {
     source: Arc<dyn ProjectSource>,
@@ -221,10 +394,36 @@ async fn detail(
         Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Projects unavailable"),
     }
 }
+async fn pods(
+    State(state): State<ProjectsState>,
+    Path((namespace, name, agent)): Path<(String, String, String)>,
+) -> Response {
+    if !dns_label(&namespace) || !dns_subdomain(&name) || !dns_label(&agent) {
+        return problem(
+            StatusCode::BAD_REQUEST,
+            "Invalid project or agent namespace identifier",
+        );
+    }
+    match state.source.pods(&namespace, &name, &agent).await {
+        Ok(PodLookup::Found(pods)) => Json(pods).into_response(),
+        Ok(PodLookup::NotFound) => problem(
+            StatusCode::NOT_FOUND,
+            "Project or agent namespace not found",
+        ),
+        Ok(PodLookup::OwnershipConflict) => {
+            problem(StatusCode::CONFLICT, "Namespace ownership conflict")
+        }
+        Err(_) => problem(StatusCode::SERVICE_UNAVAILABLE, "Pod status unavailable"),
+    }
+}
 pub fn routes(state: ProjectsState) -> Router {
     Router::new()
         .route("/api/projects", get(list))
         .route("/api/projects/{namespace}/{name}", get(detail))
+        .route(
+            "/api/projects/{namespace}/{name}/agent-namespaces/{agent}/pods",
+            get(pods),
+        )
         .with_state(state)
 }
 
@@ -244,6 +443,7 @@ mod tests {
             namespace: "default".into(),
             display_name: "Project One".into(),
             created_at: None,
+            uid: Some("project-uid".into()),
             agent_namespaces: vec![AgentNamespace {
                 name: "worker".into(),
                 resource_limits: Limits {
@@ -268,6 +468,28 @@ mod tests {
             } else {
                 Ok((namespace == "default" && name == "one").then(sample))
             }
+        }
+        async fn pods(
+            &self,
+            namespace: &str,
+            name: &str,
+            agent: &str,
+        ) -> Result<PodLookup, BoxError> {
+            if self.fail {
+                return Err("unavailable".into());
+            }
+            if namespace != "default" || name != "one" || agent != "worker" {
+                return Ok(PodLookup::NotFound);
+            }
+            let pod_namespace = |name: &str| NamespacePods {
+                namespace: name.into(),
+                exists: true,
+                pods: vec![],
+            };
+            Ok(PodLookup::Found(AgentPods {
+                agent: pod_namespace("one--worker"),
+                services: pod_namespace("one--worker--services"),
+            }))
         }
     }
     fn router(fail: bool) -> Router {
@@ -313,6 +535,24 @@ mod tests {
         assert_eq!(
             request(router(true), "/api/projects").await.status(),
             StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            request(
+                router(false),
+                "/api/projects/default/one/agent-namespaces/worker/pods"
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            request(
+                router(false),
+                "/api/projects/default/one/agent-namespaces/missing/pods"
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
         );
     }
     #[test]
@@ -384,6 +624,85 @@ mod tests {
                 .namespace,
             "default"
         );
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn reads_pods_only_from_namespaces_owned_by_the_project() {
+        use axum::extract::State;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        #[derive(Clone, Default)]
+        struct FakeCluster {
+            conflict: Arc<AtomicBool>,
+            service_lists: Arc<AtomicUsize>,
+        }
+        async fn project() -> Json<serde_json::Value> {
+            Json(
+                json!({"metadata":{"name":"one","namespace":"default","uid":"project-uid"},"spec":{"name":"One","agentNamespaces":[{"name":"worker","resourceLimits":{"cpu":"2","memory":"4Gi"}}]}}),
+            )
+        }
+        async fn namespace(
+            State(cluster): State<FakeCluster>,
+            Path(name): Path<String>,
+        ) -> Json<serde_json::Value> {
+            let owner = if name.ends_with("--services") && cluster.conflict.load(Ordering::SeqCst) {
+                "other"
+            } else {
+                "project-uid"
+            };
+            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":owner}}}))
+        }
+        async fn pods(
+            State(cluster): State<FakeCluster>,
+            Path(name): Path<String>,
+        ) -> Json<serde_json::Value> {
+            if name.ends_with("--services") {
+                cluster.service_lists.fetch_add(1, Ordering::SeqCst);
+            }
+            Json(
+                json!({"metadata":{},"items":[{"metadata":{"name":"test-pod"},"spec":{"containers":[{},{}]},"status":{"phase":"Running","containerStatuses":[{"ready":true,"restartCount":2},{"ready":false,"restartCount":1}]}}]}),
+            )
+        }
+        let cluster = FakeCluster::default();
+        let server = Router::new()
+            .route(
+                "/apis/paleglyph.com/v1alpha1/namespaces/{namespace}/projects/{name}",
+                get(project),
+            )
+            .route("/api/v1/namespaces/{name}", get(namespace))
+            .route("/api/v1/namespaces/{name}/pods", get(pods))
+            .with_state(cluster.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        let client = reqwest::Client::new();
+        let result = get_agent_pods(&client, &base, "test", "default", "one", "worker")
+            .await
+            .unwrap();
+        let PodLookup::Found(result) = result else {
+            panic!("expected pods")
+        };
+        assert_eq!(result.agent.namespace, "one--worker");
+        assert_eq!(result.services.namespace, "one--worker--services");
+        assert_eq!(result.agent.pods[0].phase, "Running");
+        assert_eq!(result.agent.pods[0].ready_containers, 1);
+        assert_eq!(result.agent.pods[0].total_containers, 2);
+        assert_eq!(result.agent.pods[0].restarts, 3);
+        assert_eq!(cluster.service_lists.load(Ordering::SeqCst), 1);
+        cluster.conflict.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            get_agent_pods(&client, &base, "test", "default", "one", "worker")
+                .await
+                .unwrap(),
+            PodLookup::OwnershipConflict
+        ));
+        assert_eq!(cluster.service_lists.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            get_agent_pods(&client, &base, "test", "default", "one", "other")
+                .await
+                .unwrap(),
+            PodLookup::NotFound
+        ));
         task.abort();
     }
 }

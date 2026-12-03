@@ -206,7 +206,8 @@ such as name collisions and invalid generated names are logged and retried.
 The Kubernetes application includes an initial Rust asynchronous REST API in
 `k8s/api` and a React, React Router, and Tailwind UI in `k8s/ui`. The API
 provides `GET /api/health/live`, `GET /api/health/ready`, `GET /api/me`,
-`GET /api/projects`, and `GET /api/projects/{namespace}/{name}`.
+`GET /api/projects`, `GET /api/projects/{namespace}/{name}`, and
+`GET /api/projects/{namespace}/{name}/agent-namespaces/{agent}/pods`.
 The health endpoints report process health and do not check PostgreSQL, NATS,
 or Kubernetes. All other routes require a Clerk session token in an
 `Authorization: Bearer <token>` header; `/api/me` returns its user ID. The
@@ -219,9 +220,13 @@ before adding other business operations. Every signed-in user can read all
 Kubernetes `Project` resources across the cluster, including their display
 names, source namespaces, and agent namespace resource limits. These resources
 are separate from platform projects in PostgreSQL; there is no synchronization.
-The API uses a dedicated service account with only `get` and `list` permissions
-for Projects. The UI uses Clerk sign-in and sign-up, shows a project list and
-details, and calls the API with the signed-in user's session token. The Kubernetes
+The API uses a dedicated service account with read-only Project, namespace, and
+pod permissions. It reads pod status only from the agent and services namespaces
+declared by the Project and checks their Project UID ownership labels. Selecting
+an agent namespace in the UI shows pod phase, ready containers, and restart counts
+for both namespaces; use Refresh to retrieve current status. Missing namespaces
+are shown explicitly. The UI uses Clerk sign-in and sign-up and calls the API
+with the signed-in user's session token. The Kubernetes
 application is separate from the existing .NET API and Next.js administration
 application.
 
