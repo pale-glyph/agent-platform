@@ -74,7 +74,7 @@ export function ProjectDetails() {
 }
 
 
-type Pod = { name: string; phase: string; readyContainers: number; totalContainers: number; restarts: number }
+type Pod = { name: string; phase: string; reason: string | null; readyContainers: number; totalContainers: number; restarts: number }
 type NamespacePods = { namespace: string; exists: boolean; pods: Pod[] }
 type AgentPods = { agent: NamespacePods; services: NamespacePods }
 
@@ -83,7 +83,7 @@ function PodsTable({ title, data }: { title: string; data: NamespacePods }) {
     <h2 className="text-xl font-semibold">{title}</h2>
     <p className="mt-1 text-sm text-slate-600">Namespace: {data.namespace}</p>
     {!data.exists ? <p className="mt-4 text-slate-600">Namespace has not been created.</p> : data.pods.length === 0 ? <p className="mt-4 text-slate-600">No pods found.</p> :
-      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th scope="col" className="p-4">Pod</th><th scope="col" className="p-4">Phase</th><th scope="col" className="p-4">Ready containers</th><th scope="col" className="p-4">Restarts</th></tr></thead><tbody>{data.pods.map(pod => <tr key={pod.name} className="border-t border-slate-200"><td className="p-4">{pod.name}</td><td className="p-4">{pod.phase}</td><td className="p-4">{pod.readyContainers} / {pod.totalContainers}</td><td className="p-4">{pod.restarts}</td></tr>)}</tbody></table></div>}
+      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr><th scope="col" className="p-4">Pod</th><th scope="col" className="p-4">Phase</th><th scope="col" className="p-4">Ready containers</th><th scope="col" className="p-4">Restarts</th></tr></thead><tbody>{data.pods.map(pod => <tr key={pod.name} className="border-t border-slate-200"><td className="p-4">{pod.name}</td><td className="p-4">{pod.phase}{pod.reason ? ` · ${pod.reason}` : ''}</td><td className="p-4">{pod.readyContainers} / {pod.totalContainers}</td><td className="p-4">{pod.restarts}</td></tr>)}</tbody></table></div>}
   </section>
 }
 

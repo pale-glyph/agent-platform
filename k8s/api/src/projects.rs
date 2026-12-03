@@ -91,6 +91,7 @@ pub trait ProjectSource: Send + Sync {
 pub struct PodStatus {
     name: String,
     phase: String,
+    reason: Option<String>,
     ready_containers: usize,
     total_containers: usize,
     restarts: u64,
@@ -266,11 +267,26 @@ async fn namespace_pods(
                     .filter(|v| v["ready"].as_bool() == Some(true))
                     .count()
             });
-            let restarts = statuses.map_or(0, |s| {
-                s.iter()
-                    .filter_map(|v| v["restartCount"].as_u64())
-                    .fold(0u64, u64::saturating_add)
-            });
+            let init_statuses = item
+                .pointer("/status/initContainerStatuses")
+                .and_then(|v| v.as_array());
+            let all_statuses = || {
+                init_statuses
+                    .into_iter()
+                    .flatten()
+                    .chain(statuses.into_iter().flatten())
+            };
+            let restarts = all_statuses()
+                .filter_map(|v| v["restartCount"].as_u64())
+                .fold(0u64, u64::saturating_add);
+            let reason = all_statuses()
+                .find_map(|v| {
+                    v.pointer("/state/waiting/reason")
+                        .or_else(|| v.pointer("/state/terminated/reason"))
+                        .and_then(|v| v.as_str())
+                })
+                .or_else(|| item.pointer("/status/reason").and_then(|v| v.as_str()))
+                .map(str::to_owned);
             let total = item
                 .pointer("/spec/containers")
                 .and_then(|v| v.as_array())
@@ -285,6 +301,7 @@ async fn namespace_pods(
             pods.push(PodStatus {
                 name: name.into(),
                 phase: phase.into(),
+                reason,
                 ready_containers: ready,
                 total_containers: total,
                 restarts,
