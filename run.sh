@@ -28,8 +28,9 @@ if [[ -z "$(kubectl -n agent-platform-system get configmap agent-platform-clerk 
   exit 1
 fi
 
-docker compose --env-file .env build
-docker compose --env-file .env up --remove-orphans "$@" --detach
+# no longer needed
+# docker compose --env-file .env build
+# docker compose --env-file .env up --remove-orphans "$@" --detach
 
 # Fresh tags make each rollout use the images just imported into K3s.
 image_tag="$(date -u +%Y%m%d%H%M%S)-$$"

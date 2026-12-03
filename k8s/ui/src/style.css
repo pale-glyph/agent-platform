@@ -1,1 +1,31 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.brand { display: inline-flex; align-items: center; gap: 0.7rem; }
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.45rem;
+  background: #95e8b4;
+  color: #102218;
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+.breadcrumbs { margin-bottom: 2rem; color: #95e8b4; font-size: 0.84rem; }
+.breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
+.breadcrumbs li { display: flex; align-items: center; gap: 0.5rem; overflow-wrap: anywhere; }
+.breadcrumbs li + li::before { content: "/"; color: #94a3b8; }
+.breadcrumbs a:hover { color: #e2e8f0; text-decoration: underline; }
+.breadcrumbs a:focus-visible { outline: 2px solid #95e8b4; outline-offset: 3px; }
+.breadcrumbs [aria-current="page"] { color: #e2e8f0; font-weight: 650; }
+
+h1, h2 { color: #95e8b4; }
