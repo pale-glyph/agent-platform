@@ -32,7 +32,8 @@ struct LlmSpec {
     url: String,
     models: Vec<String>,
     default_model: String,
-    credential_secret_ref: SecretRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credential_secret_ref: Option<SecretRef>,
 }
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +45,8 @@ struct SecretRef {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateLlm {
     name: String,
+    #[serde(default)]
+    api_key: Option<String>,
     #[serde(flatten)]
     spec: LlmSpec,
 }
@@ -51,6 +54,8 @@ struct CreateLlm {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateLlm {
     version: String,
+    #[serde(default)]
+    api_key: Option<String>,
     #[serde(flatten)]
     spec: LlmSpec,
 }
@@ -80,14 +85,15 @@ fn valid(spec: &LlmSpec) -> bool {
             .iter()
             .all(|m| valid_text(m, 200) && seen.insert(m))
         && spec.models.contains(&spec.default_model)
-        && dns_subdomain(&spec.credential_secret_ref.name)
-        && !spec.credential_secret_ref.key.is_empty()
-        && spec.credential_secret_ref.key.len() <= 253
-        && spec
-            .credential_secret_ref
-            .key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        && spec.credential_secret_ref.as_ref().is_none_or(|reference| {
+            dns_subdomain(&reference.name)
+                && !reference.key.is_empty()
+                && reference.key.len() <= 253
+                && reference
+                    .key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        })
 }
 fn problem(status: StatusCode, title: &str) -> Response {
     (
@@ -108,7 +114,7 @@ fn llm(value: Value) -> Result<Value, BoxError> {
         .ok_or("Missing version")?;
     let spec: LlmSpec = serde_json::from_value(value["spec"].clone())?;
     Ok(
-        json!({"name":name,"version":version,"displayName":spec.display_name,"url":spec.url,"models":spec.models,"defaultModel":spec.default_model,"credentialSecretRef":spec.credential_secret_ref}),
+        json!({"name":name,"version":version,"displayName":spec.display_name,"url":spec.url,"models":spec.models,"defaultModel":spec.default_model,"credentialsConfigured":spec.credential_secret_ref.is_some()}),
     )
 }
 // Each operation verifies the agency's UID on its managed namespace before access.
@@ -244,19 +250,76 @@ async fn list(State(state): State<LlmsState>, Path(agency): Path<String>) -> Res
     items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Json(json!({"items":items})).into_response()
 }
+// Every rotation creates a new immutable Secret. Linking happens only after the
+// Secret exists, so a failed or concurrent update cannot overwrite a live key.
+async fn store_api_key(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    agency: &str,
+    name: &str,
+    api_key: &str,
+) -> Result<SecretRef, Response> {
+    let component = name[..name.len().min(48)].replace('.', "-");
+    let prefix = format!("llm-{}-", component.trim_end_matches('-'));
+    let payload = json!({"apiVersion":"v1","kind":"Secret","metadata":{"generateName":prefix,"labels":{"paleglyph.com/managed-llm-credential":"true"},"annotations":{"paleglyph.com/llm-name":name}},"type":"Opaque","immutable":true,"stringData":{"api-key":api_key}});
+    let response = client
+        .post(format!("{base}/api/v1/namespaces/{agency}/secrets"))
+        .bearer_auth(token)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| problem(StatusCode::SERVICE_UNAVAILABLE, "Credentials unavailable"))?;
+    if !response.status().is_success() {
+        return Err(problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Credentials unavailable",
+        ));
+    }
+    let secret: Value = response
+        .json()
+        .await
+        .map_err(|_| problem(StatusCode::SERVICE_UNAVAILABLE, "Credentials unavailable"))?;
+    let generated = secret
+        .pointer("/metadata/name")
+        .and_then(Value::as_str)
+        .filter(|s| dns_subdomain(s))
+        .ok_or_else(|| problem(StatusCode::SERVICE_UNAVAILABLE, "Credentials unavailable"))?;
+    Ok(SecretRef {
+        name: generated.to_owned(),
+        key: "api-key".into(),
+    })
+}
+fn valid_api_key(key: &str) -> bool {
+    !key.trim().is_empty() && key.len() <= 16384
+}
 async fn create(
     State(state): State<LlmsState>,
     Extension(_id): Extension<Identity>,
     Path(agency): Path<String>,
-    Json(input): Json<CreateLlm>,
+    Json(mut input): Json<CreateLlm>,
 ) -> Response {
-    if !dns_subdomain(&input.name) || !valid(&input.spec) {
+    if !dns_subdomain(&input.name)
+        || (input.api_key.is_none() && input.spec.credential_secret_ref.is_none())
+        || (input.api_key.is_some() && input.spec.credential_secret_ref.is_some())
+        || input
+            .api_key
+            .as_deref()
+            .is_some_and(|key| !valid_api_key(key))
+        || !valid(&input.spec)
+    {
         return problem(StatusCode::BAD_REQUEST, "Invalid LLM");
     }
     let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
+    if let Some(key) = input.api_key.as_deref() {
+        match store_api_key(&client, &base, &token, &agency, &input.name, key).await {
+            Ok(reference) => input.spec.credential_secret_ref = Some(reference),
+            Err(response) => return response,
+        }
+    }
     let payload = json!({"apiVersion":"paleglyph.com/v1alpha1","kind":"Llm","metadata":{"name":input.name},"spec":input.spec});
     let response = match client
         .post(collection(&base, &agency))
@@ -285,15 +348,29 @@ async fn update(
     State(state): State<LlmsState>,
     Extension(_id): Extension<Identity>,
     Path((agency, name)): Path<(String, String)>,
-    Json(input): Json<UpdateLlm>,
+    Json(mut input): Json<UpdateLlm>,
 ) -> Response {
-    if !dns_subdomain(&name) || input.version.is_empty() || !valid(&input.spec) {
+    if !dns_subdomain(&name)
+        || input.version.is_empty()
+        || !valid(&input.spec)
+        || (input.api_key.is_some() && input.spec.credential_secret_ref.is_some())
+        || input
+            .api_key
+            .as_deref()
+            .is_some_and(|key| !valid_api_key(key))
+    {
         return problem(StatusCode::BAD_REQUEST, "Invalid LLM");
     }
     let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
+    if let Some(key) = input.api_key.as_deref() {
+        match store_api_key(&client, &base, &token, &agency, &name, key).await {
+            Ok(reference) => input.spec.credential_secret_ref = Some(reference),
+            Err(response) => return response,
+        }
+    }
     let response = match client
         .patch(format!("{}/{name}", collection(&base, &agency)))
         .bearer_auth(token)
@@ -360,10 +437,10 @@ mod tests {
             url: "https://llm.example.com/v1".into(),
             models: vec!["model-a".into(), "model-b".into()],
             default_model: "model-a".into(),
-            credential_secret_ref: SecretRef {
+            credential_secret_ref: Some(SecretRef {
                 name: "llm-credentials".into(),
                 key: "api-key".into(),
-            },
+            }),
         }
     }
     #[test]
@@ -389,9 +466,30 @@ mod tests {
             assert!(!valid(&item));
         }
         let mut item = sample();
-        item.credential_secret_ref.name = "other/secret".into();
+        item.credential_secret_ref.as_mut().unwrap().name = "other/secret".into();
         assert!(!valid(&item));
-        assert!(serde_json::from_value::<CreateLlm>(json!({"name":"demo","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","credentialSecretRef":{"name":"secret","key":"api-key"},"apiKey":"secret"})).is_err());
+        assert!(!valid_api_key("   "));
+        assert!(!valid_api_key(&"x".repeat(16385)));
+        assert!(valid_api_key("a-test-key"));
+        let mut replacement = sample();
+        replacement.credential_secret_ref = Some(SecretRef {
+            name: "replacement".into(),
+            key: "token".into(),
+        });
+        assert!(valid(&replacement));
+        assert_eq!(
+            serde_json::to_value(replacement).unwrap()["credentialSecretRef"]["name"],
+            "replacement"
+        );
+        let mut omitted = sample();
+        omitted.credential_secret_ref = None;
+        assert!(valid(&omitted));
+        assert!(
+            serde_json::to_value(omitted)
+                .unwrap()
+                .get("credentialSecretRef")
+                .is_none()
+        );
     }
     #[tokio::test]
     async fn crud_scopes_access_and_uses_versions_without_exposing_secrets() {
@@ -425,7 +523,11 @@ mod tests {
             if body["metadata"]["resourceVersion"] != "1" {
                 return StatusCode::CONFLICT.into_response();
             }
-            Json(json!({"metadata":{"name":"demo","resourceVersion":"2"},"spec":body["spec"]}))
+            let mut spec = body["spec"].clone();
+            if spec.get("credentialSecretRef").is_none() {
+                spec["credentialSecretRef"] = json!({"name":"secret","key":"api-key"});
+            }
+            Json(json!({"metadata":{"name":"demo","resourceVersion":"2"},"spec":spec}))
                 .into_response()
         }
         async fn delete(State(calls): State<Calls>, Json(body): Json<Value>) -> StatusCode {
@@ -472,25 +574,29 @@ mod tests {
                 .unwrap()
         }
         let spec = json!({"name":"demo","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","credentialSecretRef":{"name":"secret","key":"api-key"}});
-        assert_eq!(
-            call(&app, "POST", "/api/agencies/one/llms", spec)
-                .await
-                .status(),
-            StatusCode::CREATED
-        );
+        let created = call(&app, "POST", "/api/agencies/one/llms", spec).await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let created_body: Value =
+            serde_json::from_slice(&created.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(created_body.get("credentialSecretRef").is_none());
+        assert_eq!(created_body["credentialsConfigured"], true);
         let response = call(&app, "GET", "/api/agencies/one/llms", json!({})).await;
         let body: Value =
             serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
                 .unwrap();
         assert_eq!(body["items"][0]["defaultModel"], "m");
         assert!(body["items"][0].get("apiKey").is_none());
-        let change = json!({"version":"1","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","credentialSecretRef":{"name":"secret","key":"api-key"}});
-        assert_eq!(
-            call(&app, "PATCH", "/api/agencies/one/llms/demo", change)
-                .await
-                .status(),
-            StatusCode::OK
-        );
+        assert!(body["items"][0].get("credentialSecretRef").is_none());
+        assert_eq!(body["items"][0]["credentialsConfigured"], true);
+        let change = json!({"version":"1","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m"});
+        let updated = call(&app, "PATCH", "/api/agencies/one/llms/demo", change).await;
+        assert_eq!(updated.status(), StatusCode::OK);
+        let updated_body: Value =
+            serde_json::from_slice(&updated.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(updated_body.get("credentialSecretRef").is_none());
+        assert_eq!(updated_body["credentialsConfigured"], true);
         assert_eq!(
             call(
                 &app,
@@ -515,7 +621,121 @@ mod tests {
         );
         let calls = calls.lock().unwrap();
         assert_eq!(calls[1]["metadata"]["resourceVersion"], "1");
+        assert!(calls[1]["spec"].get("credentialSecretRef").is_none());
         assert_eq!(calls[3]["preconditions"]["resourceVersion"], "2");
+        task.abort();
+    }
+    #[tokio::test]
+    async fn api_key_is_write_only_and_rotation_does_not_overwrite_existing_secret() {
+        use axum::{
+            extract::State,
+            routing::{get, post},
+        };
+        use http_body_util::BodyExt;
+        use std::sync::{Arc, Mutex};
+        #[derive(Clone, Default)]
+        struct Cluster {
+            secrets: Arc<Mutex<Vec<Value>>>,
+            writes: Arc<Mutex<Vec<Value>>>,
+        }
+        async fn agency() -> Json<Value> {
+            Json(json!({"metadata":{"name":"one","uid":"uid"},"spec":{"name":"One"}}))
+        }
+        async fn namespace() -> Json<Value> {
+            Json(json!({"metadata":{"labels":{"paleglyph.com/agency-uid":"uid"}}}))
+        }
+        async fn secret(State(cluster): State<Cluster>, Json(body): Json<Value>) -> Json<Value> {
+            let mut secrets = cluster.secrets.lock().unwrap();
+            assert_eq!(body["immutable"], true);
+            assert_eq!(body["metadata"]["generateName"], "llm-demo-");
+            secrets.push(body);
+            Json(json!({"metadata":{"name":format!("llm-demo-{}", secrets.len())}}))
+        }
+        async fn create(
+            State(cluster): State<Cluster>,
+            Json(body): Json<Value>,
+        ) -> (StatusCode, Json<Value>) {
+            cluster.writes.lock().unwrap().push(body.clone());
+            (
+                StatusCode::CREATED,
+                Json(json!({"metadata":{"name":"demo","resourceVersion":"1"},"spec":body["spec"]})),
+            )
+        }
+        async fn patch(State(cluster): State<Cluster>, Json(body): Json<Value>) -> Response {
+            cluster.writes.lock().unwrap().push(body.clone());
+            if body["metadata"]["resourceVersion"] != "1" {
+                return StatusCode::CONFLICT.into_response();
+            }
+            Json(json!({"metadata":{"name":"demo","resourceVersion":"2"},"spec":body["spec"]}))
+                .into_response()
+        }
+        let cluster = Cluster::default();
+        let server = Router::new()
+            .route("/apis/paleglyph.com/v1alpha1/agencies/{name}", get(agency))
+            .route("/api/v1/namespaces/{name}", get(namespace))
+            .route("/api/v1/namespaces/{agency}/secrets", post(secret))
+            .route(
+                "/apis/paleglyph.com/v1alpha1/namespaces/{agency}/llms",
+                post(create),
+            )
+            .route(
+                "/apis/paleglyph.com/v1alpha1/namespaces/{agency}/llms/{name}",
+                axum::routing::patch(patch),
+            )
+            .with_state(cluster.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+        let app = routes(LlmsState {
+            backend: Some((reqwest::Client::new(), base, "token".into())),
+        })
+        .layer(Extension(Identity {
+            user_id: "user".into(),
+        }));
+        async fn call(app: &Router, method: &str, path: &str, body: Value) -> Response {
+            app.clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+        let spec = json!({"name":"demo","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","apiKey":"first-test-key"});
+        let response = call(&app, "POST", "/api/agencies/one/llms", spec).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let body: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert_eq!(body["credentialsConfigured"], true);
+        assert!(!body.to_string().contains("first-test-key"));
+        assert!(body.get("credentialSecretRef").is_none());
+        let rotation = json!({"version":"1","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","apiKey":"second-test-key"});
+        let response = call(&app, "PATCH", "/api/agencies/one/llms/demo", rotation).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        assert!(!body.to_string().contains("second-test-key"));
+        assert!(body.get("credentialSecretRef").is_none());
+        let secrets = cluster.secrets.lock().unwrap();
+        assert_eq!(secrets.len(), 2);
+        assert_eq!(secrets[0]["stringData"]["api-key"], "first-test-key");
+        assert_eq!(secrets[1]["stringData"]["api-key"], "second-test-key");
+        let writes = cluster.writes.lock().unwrap();
+        assert_eq!(
+            writes[0]["spec"]["credentialSecretRef"]["name"],
+            "llm-demo-1"
+        );
+        assert_eq!(
+            writes[1]["spec"]["credentialSecretRef"]["name"],
+            "llm-demo-2"
+        );
+        assert!(writes.iter().all(|v| !v.to_string().contains("test-key")));
         task.abort();
     }
 }

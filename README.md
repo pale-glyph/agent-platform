@@ -265,15 +265,28 @@ editing, and deleting LLMs through `/api/agencies/{agency}/llms`. All signed-in
 users can manage LLMs under the current administrator model. Updates and deletes
 reject stale versions; deletion does not delete the referenced Secret.
 
-Credentials must already be provisioned in the agency namespace using your
-cluster's secret-management process. Only the Secret name and key are saved in
-the LLM resource; the UI and API never accept or retrieve credential values and
-do not verify that the reference exists. Restrict Kubernetes Secret access and
-configure encryption at rest as appropriate for the cluster. Do not put secrets
-in endpoint URLs. URLs must use HTTPS and cannot contain user information,
-query parameters, or fragments. Creating an LLM does not contact its provider,
-create an agent version, or configure outbound network permissions; actual LLM
-execution and credential consumption are not implemented by this resource.
+The UI accepts a provider API key when creating an LLM and allows an optional
+replacement when editing it. The API creates an immutable Kubernetes Secret in
+the agency namespace using a generated name based on the LLM ID, and saves only
+its name and key in the LLM resource. Responses report whether a reference is
+configured without returning the reference or the API key. An edit without a new
+key preserves the current reference. Existing external Secret references remain
+supported by the API.
+
+A rotation creates a new Secret before updating the LLM, so an unsuccessful or
+concurrent update cannot overwrite a key already in use. Old Secrets, and any
+unreferenced Secrets left by failed operations, are retained; deletion of an LLM
+does not delete its Secrets. Operators should clean up unreferenced Secrets only
+after verifying that no consumers need them. Deleting an agency removes its
+namespace and its Secrets. The API service account has permission to create
+Secrets, but not to read or list them. Restrict Kubernetes Secret access,
+configure encryption at rest and transport security for the cluster and UI, and
+avoid recording request bodies in proxies or audit logs. Kubernetes Secrets are
+not encrypted at rest by default on all clusters. Do not put secrets in endpoint
+URLs. URLs must use HTTPS and cannot contain user information, query parameters,
+or fragments. Creating an LLM does not contact its provider, create an agent
+version, or configure outbound network permissions; actual LLM execution and
+credential consumption are not implemented by this resource.
 
 ## Kubernetes API and UI
 
@@ -298,7 +311,8 @@ available as agent namespaces, agents, and services. The API uses readiness
 conditions to report healthy, unhealthy, or unknown; missing readiness information
 is unknown. Missing backing resources return unavailable lists rather than empty
 ones. The API checks ownership before reading each backing namespace and uses a
-dedicated service account with read-only Agency, namespace, and pod permissions and AgentRole and Llm write permissions.
+dedicated service account with read-only Agency, namespace, and pod permissions,
+AgentRole and Llm write permissions, and permission to create Secrets.
 The UI uses Clerk sign-in and sign-up and calls the API with the signed-in user's
 session token. The Kubernetes application is separate from the existing .NET API and Next.js administration
 application.
