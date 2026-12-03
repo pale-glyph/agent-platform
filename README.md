@@ -214,9 +214,10 @@ issuer, expiry, not-before time, session ID, and any authorized-party claim.
 It rejects pending sessions. Signing keys are cached for five minutes; a key
 rotation can take up to five minutes to be recognized. Authentication does not
 yet provide administrator or project authorization, which must be implemented
-before adding business operations. The UI displays the API readiness response;
-Clerk sign-in for this UI and other platform APIs are not implemented yet. They are
-separate from the existing .NET API and Next.js administration application.
+before adding business operations. The UI uses Clerk sign-in and sign-up and
+calls `/api/me` with the signed-in user's session token. The Kubernetes
+application is separate from the existing .NET API and Next.js administration
+application.
 
 For local development, install Rust and Node.js, then run these commands in
 separate terminals from the repository root:
@@ -224,13 +225,16 @@ separate terminals from the repository root:
 ```bash
 export CLERK_JWT_ISSUER='https://your-clerk-issuer.example'
 export CLERK_AUTHORIZED_PARTIES='http://localhost:5173'
+export VITE_CLERK_PUBLISHABLE_KEY='<your-clerk-publishable-key>'
 cargo run --locked --manifest-path k8s/api/Cargo.toml
 cd k8s/ui && npm ci && npm run dev
 ```
 
-Use the existing Clerk instance's issuer and a comma-separated list of exact
-allowed frontend origins (without trailing slashes); these example values are
-placeholders. The API fails to start if either setting is absent or invalid.
+Use the same existing Clerk instance's issuer and publishable key, and a
+comma-separated list of exact allowed frontend origins (without trailing
+slashes); these example values are placeholders. Export the publishable key in
+the terminal running Vite. The API fails to start if either of its settings is
+absent or invalid. Configure the UI origin in the Clerk dashboard as needed.
 Health checks do not require a token. Other requests require a Clerk session
 token, for example `curl -H "Authorization: Bearer $CLERK_SESSION_TOKEN"
 http://localhost:8080/api/me`. Do not put session tokens in source control.
@@ -247,25 +251,30 @@ To build and deploy the initial Kubernetes containers:
 ```bash
 docker build -f k8s/api/Dockerfile -t agent-platform-k8s-api:latest .
 docker build -f k8s/ui/Dockerfile -t agent-platform-k8s-ui:latest .
-kubectl create namespace agent-platform-system --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n agent-platform-system create configmap agent-platform-clerk \
-  --from-literal=issuer="$CLERK_JWT_ISSUER" \
-  --from-literal=authorized-parties="$CLERK_AUTHORIZED_PARTIES" \
-  --dry-run=client -o yaml | kubectl apply -f -
+export CLERK_PUBLISHABLE_KEY="$VITE_CLERK_PUBLISHABLE_KEY"
+./k8s/scripts/configure-clerk.sh
 kubectl apply -f k8s/deploy/application.yaml
 kubectl -n agent-platform-system port-forward service/agent-platform-ui 8080:8080
 ```
 
 Make both images available to the cluster nodes or update the manifest with
-registry image references before applying it. The namespace command can be
-omitted when the Project controller has already created it. Open
+registry image references before applying it. Open
 `http://localhost:8080` after port forwarding. The UI container proxies
 same-origin `/api/` requests to the API Service. The Services are cluster-internal;
-`run.sh` also applies the ingress described below. Do not expose this initial application publicly:
-the Kubernetes UI does not yet support sign-in and the API does not yet enforce
-administrator or project authorization. The ConfigMap contains public configuration,
-not the Clerk secret key. Restart the API deployment after changing it so the
-new values take effect.
+`run.sh` also applies the ingress described below. The API does not yet enforce
+administrator or project authorization; implement those controls before adding
+business operations. The ConfigMap contains public configuration, not the Clerk
+secret key. The UI reads the publishable key at container startup, not build time.
+Restart the API and UI deployments after changing the ConfigMap so new values
+take effect; `run.sh` will also roll out fresh images.
+
+`configure-clerk.sh` creates the namespace if needed and creates or updates the
+Clerk ConfigMap in the current `kubectl` context. It prompts for the issuer,
+allowed frontend origins, and publishable key when they are not already set in
+`CLERK_JWT_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, and `CLERK_PUBLISHABLE_KEY`;
+`--help` lists the inputs. It does not read `.env` or restart existing
+deployments. To apply changed values without running `run.sh`, use
+`kubectl -n agent-platform-system rollout restart deployment/agent-platform-api deployment/agent-platform-ui`.
 
 For access through the K3s Traefik ingress controller, `run.sh` applies the
 ingress automatically. For a manual deployment, apply the ingress after
@@ -281,9 +290,9 @@ directly to the API Service without rewriting the path; all other paths go to
 the UI Service. For example, `/api/health/ready` returns the API readiness
 response. The ingress uses the `traefik` ingress class and plain HTTP for local
 development; change the host and ingress class for your environment. Configure
-TLS and authentication before exposing the application beyond a trusted local
-environment. The existing UI port-forward remains available without applying
-the ingress.
+TLS and appropriate authorization before exposing the application beyond a trusted
+local environment. The existing UI port-forward remains available without applying
+the ingress; its origin must also be allowed by Clerk and the API.
 
 ## Project layout
 
@@ -337,7 +346,9 @@ Before running `run.sh`, create the namespace and `agent-platform-clerk`
 ConfigMap as shown in [Kubernetes API and UI](#kubernetes-api-and-ui), using
 your existing Clerk issuer and the origins permitted to obtain session tokens.
 For an ingress, include its actual UI origin in `CLERK_AUTHORIZED_PARTIES`.
-The script checks that the ConfigMap exists before starting Compose services.
+Existing ConfigMaps must be updated with the `publishable-key` field as shown
+above. The script checks that the ConfigMap and publishable key exist before
+starting Compose services.
 
 Build and start the Compose services, then build and import the Project
 controller, Kubernetes API, and UI images into local K3s and deploy the CRD,

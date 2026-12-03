@@ -23,6 +23,10 @@ if ! kubectl -n agent-platform-system get configmap agent-platform-clerk >/dev/n
   printf 'Missing agent-platform-clerk ConfigMap in agent-platform-system; see the Kubernetes API and UI section in README.md.\n' >&2
   exit 1
 fi
+if [[ -z "$(kubectl -n agent-platform-system get configmap agent-platform-clerk -o jsonpath='{.data.publishable-key}')" ]]; then
+  printf 'The agent-platform-clerk ConfigMap needs a publishable-key; see the Kubernetes API and UI section in README.md.\n' >&2
+  exit 1
+fi
 
 docker compose --env-file .env build
 docker compose --env-file .env up --remove-orphans "$@" --detach

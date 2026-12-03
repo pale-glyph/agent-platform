@@ -81,6 +81,12 @@ spec:
         - name: ui
           image: agent-platform-k8s-ui:latest
           imagePullPolicy: IfNotPresent
+          env:
+            - name: CLERK_PUBLISHABLE_KEY
+              valueFrom:
+                configMapKeyRef:
+                  name: agent-platform-clerk
+                  key: publishable-key
           ports:
             - name: http
               containerPort: 8080
