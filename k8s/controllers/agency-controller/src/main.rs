@@ -103,16 +103,16 @@ async fn main() -> Result<()> {
         tokio::select! {
             _ = &mut shutdown => break,
             _ = async {
-                match api.get("/apis/paleglyph.com/v1alpha1/projects", false).await {
+                match api.get("/apis/paleglyph.com/v1alpha1/agencies", false).await {
                     Ok(Some(list)) => {
                         if let Some(items) = list["items"].as_array() {
-                            for project in items {
-                                if let Err(error) = reconcile(&api, project).await { eprintln!("Project reconciliation failed: {error}"); }
+                            for agency in items {
+                                if let Err(error) = reconcile(&api, agency).await { eprintln!("Agency reconciliation failed: {error}"); }
                             }
-                        } else { eprintln!("Project listing failed: missing items"); }
+                        } else { eprintln!("Agency listing failed: missing items"); }
                     }
-                    Ok(None) => eprintln!("Project listing failed: empty response"),
-                    Err(error) => eprintln!("Project listing failed: {error}"),
+                    Ok(None) => eprintln!("Agency listing failed: empty response"),
+                    Err(error) => eprintln!("Agency listing failed: {error}"),
                 }
                 tokio::time::sleep(Duration::from_secs(10)).await;
             } => {}

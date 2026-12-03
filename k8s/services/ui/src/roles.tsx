@@ -8,7 +8,7 @@ const empty: Draft = { name: '', role: '', roleDescription: '', systemPrompt: ''
 const field = 'w-full rounded border border-[#475569] bg-[#0f172a] px-3 py-2 text-[#e2e8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4]'
 const button = 'rounded border border-[#4e8b65] px-3 py-2 text-sm font-medium text-[#95e8b4] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#95e8b4] disabled:opacity-50'
 
-export function Roles({ project }: { project: string }) {
+export function Roles({ agency }: { agency: string }) {
   const { getToken } = useAuth()
   const [roles, setRoles] = useState<Role[]>([])
   const [loading, setLoading] = useState(true)
@@ -18,7 +18,7 @@ export function Roles({ project }: { project: string }) {
   const [editing, setEditing] = useState<Role | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [draft, setDraft] = useState<Draft>(empty)
-  const base = `/api/projects/${encodeURIComponent(project)}/roles`
+  const base = `/api/agencies/${encodeURIComponent(agency)}/roles`
   const load = useCallback(async (signal?: AbortSignal) => {
     const token = await getToken()
     if (!token) throw new Error('Please sign in again.')
@@ -66,7 +66,7 @@ export function Roles({ project }: { project: string }) {
   }
   return <section className="resource-page" aria-labelledby="roles-heading">
     <div className="flex flex-wrap items-center justify-between gap-4"><h1 id="roles-heading" className="section-title">Agent roles</h1><div className="flex gap-2"><button className={button} type="button" disabled={busy} onClick={() => { setLoading(true); setError(''); void load().catch(() => setError('Roles could not be loaded.')).finally(() => setLoading(false)) }}>Refresh</button><button className={button} type="button" disabled={busy} onClick={() => { setEditing(null); setDraft(empty); setShowForm(true); setError(''); setMessage('') }}>New role</button></div></div>
-    <p className="mt-2 text-sm text-[#c0cbd8]">Define responsibilities and system instructions for agents in this project.</p>
+    <p className="mt-2 text-sm text-[#c0cbd8]">Define responsibilities and system instructions for agents in this agency.</p>
     {message && <p className="mt-4 text-[#95e8b4]" role="status">{message}</p>}
     {error && <p className="mt-4 text-[#ffb9c6]" role="alert">{error}</p>}
     {showForm && <form className="mt-4 grid gap-3 rounded-xl border border-[#334155] bg-[#1e293b] p-5" onSubmit={event => void save(event)}>

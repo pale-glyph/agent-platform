@@ -7,10 +7,10 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: agent-platform-api-project-reader
+  name: agent-platform-api-agency-reader
 rules:
   - apiGroups: [paleglyph.com]
-    resources: [projects]
+    resources: [agencies]
     verbs: [get, list]
   - apiGroups: [paleglyph.com]
     resources: [agentroles, llms]
@@ -25,11 +25,11 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: agent-platform-api-project-reader
+  name: agent-platform-api-agency-reader
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: agent-platform-api-project-reader
+  name: agent-platform-api-agency-reader
 subjects:
   - kind: ServiceAccount
     name: agent-platform-api

@@ -1,6 +1,6 @@
 use crate::{
+    agencies::{BoxError, KubernetesAgencies, dns_label, dns_subdomain, get_agency},
     auth::Identity,
-    projects::{BoxError, KubernetesProjects, dns_label, dns_subdomain, get_project},
 };
 use axum::{
     Extension, Json, Router,
@@ -111,22 +111,22 @@ fn llm(value: Value) -> Result<Value, BoxError> {
         json!({"name":name,"version":version,"displayName":spec.display_name,"url":spec.url,"models":spec.models,"defaultModel":spec.default_model,"credentialSecretRef":spec.credential_secret_ref}),
     )
 }
-// Each operation verifies the project's UID on its managed namespace before access.
+// Each operation verifies the agency's UID on its managed namespace before access.
 async fn scope(
     client: &reqwest::Client,
     base: &str,
     token: &str,
-    project: &str,
+    agency: &str,
 ) -> Result<StatusCode, BoxError> {
-    let Some(p) = get_project(client, base, token, project).await? else {
+    let Some(p) = get_agency(client, base, token, agency).await? else {
         return Ok(StatusCode::NOT_FOUND);
     };
     let uid = p
         .uid
         .filter(|s| !s.is_empty())
-        .ok_or("Missing project UID")?;
+        .ok_or("Missing agency UID")?;
     let response = client
-        .get(format!("{base}/api/v1/namespaces/{project}"))
+        .get(format!("{base}/api/v1/namespaces/{agency}"))
         .bearer_auth(token)
         .send()
         .await?;
@@ -135,7 +135,7 @@ async fn scope(
     }
     let ns: Value = response.error_for_status()?.json().await?;
     if ns
-        .pointer("/metadata/labels/paleglyph.com~1project-uid")
+        .pointer("/metadata/labels/paleglyph.com~1agency-uid")
         .and_then(Value::as_str)
         != Some(&uid)
         || !ns["metadata"]["deletionTimestamp"].is_null()
@@ -146,12 +146,12 @@ async fn scope(
 }
 async fn context(
     state: &LlmsState,
-    project: &str,
+    agency: &str,
 ) -> Result<(reqwest::Client, String, String), Response> {
-    if !dns_label(project) {
+    if !dns_label(agency) {
         return Err(problem(
             StatusCode::BAD_REQUEST,
-            "Invalid project identifier",
+            "Invalid agency identifier",
         ));
     }
     #[cfg(test)]
@@ -163,18 +163,18 @@ async fn context(
     };
     let (client, base, token) = match configured {
         Some(c) => c,
-        None => KubernetesProjects::client()
+        None => KubernetesAgencies::client()
             .await
             .map_err(|_| problem(StatusCode::SERVICE_UNAVAILABLE, "LLMs unavailable"))?,
     };
-    let status = scope(&client, &base, &token, project)
+    let status = scope(&client, &base, &token, agency)
         .await
         .map_err(|_| problem(StatusCode::SERVICE_UNAVAILABLE, "LLMs unavailable"))?;
     if status != StatusCode::OK {
         return Err(problem(
             status,
             if status == StatusCode::NOT_FOUND {
-                "Project not found"
+                "Agency not found"
             } else {
                 "LLMs unavailable"
             },
@@ -182,8 +182,8 @@ async fn context(
     }
     Ok((client, base, token))
 }
-fn collection(base: &str, project: &str) -> String {
-    format!("{base}/apis/paleglyph.com/v1alpha1/namespaces/{project}/llms")
+fn collection(base: &str, agency: &str) -> String {
+    format!("{base}/apis/paleglyph.com/v1alpha1/namespaces/{agency}/llms")
 }
 fn upstream(status: StatusCode) -> Response {
     match status {
@@ -198,8 +198,8 @@ fn upstream(status: StatusCode) -> Response {
         _ => problem(StatusCode::SERVICE_UNAVAILABLE, "LLMs unavailable"),
     }
 }
-async fn list(State(state): State<LlmsState>, Path(project): Path<String>) -> Response {
-    let (client, base, token) = match context(&state, &project).await {
+async fn list(State(state): State<LlmsState>, Path(agency): Path<String>) -> Response {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
@@ -207,7 +207,7 @@ async fn list(State(state): State<LlmsState>, Path(project): Path<String>) -> Re
     let mut items = Vec::new();
     loop {
         let res = match client
-            .get(collection(&base, &project))
+            .get(collection(&base, &agency))
             .bearer_auth(&token)
             .query(&[("limit", "200"), ("continue", continuation.as_str())])
             .send()
@@ -247,19 +247,19 @@ async fn list(State(state): State<LlmsState>, Path(project): Path<String>) -> Re
 async fn create(
     State(state): State<LlmsState>,
     Extension(_id): Extension<Identity>,
-    Path(project): Path<String>,
+    Path(agency): Path<String>,
     Json(input): Json<CreateLlm>,
 ) -> Response {
     if !dns_subdomain(&input.name) || !valid(&input.spec) {
         return problem(StatusCode::BAD_REQUEST, "Invalid LLM");
     }
-    let (client, base, token) = match context(&state, &project).await {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
     let payload = json!({"apiVersion":"paleglyph.com/v1alpha1","kind":"Llm","metadata":{"name":input.name},"spec":input.spec});
     let response = match client
-        .post(collection(&base, &project))
+        .post(collection(&base, &agency))
         .bearer_auth(token)
         .json(&payload)
         .send()
@@ -284,18 +284,18 @@ async fn create(
 async fn update(
     State(state): State<LlmsState>,
     Extension(_id): Extension<Identity>,
-    Path((project, name)): Path<(String, String)>,
+    Path((agency, name)): Path<(String, String)>,
     Json(input): Json<UpdateLlm>,
 ) -> Response {
     if !dns_subdomain(&name) || input.version.is_empty() || !valid(&input.spec) {
         return problem(StatusCode::BAD_REQUEST, "Invalid LLM");
     }
-    let (client, base, token) = match context(&state, &project).await {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
     let response = match client
-        .patch(format!("{}/{name}", collection(&base, &project)))
+        .patch(format!("{}/{name}", collection(&base, &agency)))
         .bearer_auth(token)
         .header(header::CONTENT_TYPE, "application/merge-patch+json")
         .json(&json!({"metadata":{"resourceVersion":input.version},"spec":input.spec}))
@@ -321,17 +321,17 @@ async fn update(
 async fn remove(
     State(state): State<LlmsState>,
     Extension(_id): Extension<Identity>,
-    Path((project, name)): Path<(String, String)>,
+    Path((agency, name)): Path<(String, String)>,
     Json(input): Json<DeleteLlm>,
 ) -> Response {
     if !dns_subdomain(&name) || input.version.is_empty() {
         return problem(StatusCode::BAD_REQUEST, "Invalid LLM");
     }
-    let (client, base, token) = match context(&state, &project).await {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
-    let url = format!("{}/{name}", collection(&base, &project));
+    let url = format!("{}/{name}", collection(&base, &agency));
     let response = match client.delete(url).bearer_auth(token).json(&json!({"apiVersion":"v1","kind":"DeleteOptions","preconditions":{"resourceVersion":input.version}})).send().await { Ok(r) => r, Err(_) => return problem(StatusCode::SERVICE_UNAVAILABLE,"LLMs unavailable") };
     if !response.status().is_success() {
         return upstream(response.status());
@@ -340,9 +340,9 @@ async fn remove(
 }
 pub fn routes(state: LlmsState) -> Router {
     Router::new()
-        .route("/api/projects/{project}/llms", get(list).post(create))
+        .route("/api/agencies/{agency}/llms", get(list).post(create))
         .route(
-            "/api/projects/{project}/llms/{name}",
+            "/api/agencies/{agency}/llms/{name}",
             axum::routing::patch(update).delete(remove),
         )
         .with_state(state)
@@ -399,11 +399,11 @@ mod tests {
         use http_body_util::BodyExt;
         use std::sync::{Arc, Mutex};
         type Calls = Arc<Mutex<Vec<Value>>>;
-        async fn project() -> Json<Value> {
+        async fn agency() -> Json<Value> {
             Json(json!({"metadata":{"name":"one","uid":"uid"},"spec":{"name":"One"}}))
         }
         async fn namespace() -> Json<Value> {
-            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":"uid"}}}))
+            Json(json!({"metadata":{"labels":{"paleglyph.com/agency-uid":"uid"}}}))
         }
         async fn list() -> Json<Value> {
             Json(
@@ -438,14 +438,14 @@ mod tests {
         }
         let calls: Calls = Arc::new(Mutex::new(vec![]));
         let server = Router::new()
-            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
+            .route("/apis/paleglyph.com/v1alpha1/agencies/{name}", get(agency))
             .route("/api/v1/namespaces/{name}", get(namespace))
             .route(
-                "/apis/paleglyph.com/v1alpha1/namespaces/{project}/llms",
+                "/apis/paleglyph.com/v1alpha1/namespaces/{agency}/llms",
                 get(list).post(create),
             )
             .route(
-                "/apis/paleglyph.com/v1alpha1/namespaces/{project}/llms/{name}",
+                "/apis/paleglyph.com/v1alpha1/namespaces/{agency}/llms/{name}",
                 axum::routing::patch(patch).delete(delete),
             )
             .with_state(calls.clone());
@@ -473,12 +473,12 @@ mod tests {
         }
         let spec = json!({"name":"demo","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","credentialSecretRef":{"name":"secret","key":"api-key"}});
         assert_eq!(
-            call(&app, "POST", "/api/projects/one/llms", spec)
+            call(&app, "POST", "/api/agencies/one/llms", spec)
                 .await
                 .status(),
             StatusCode::CREATED
         );
-        let response = call(&app, "GET", "/api/projects/one/llms", json!({})).await;
+        let response = call(&app, "GET", "/api/agencies/one/llms", json!({})).await;
         let body: Value =
             serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
                 .unwrap();
@@ -486,7 +486,7 @@ mod tests {
         assert!(body["items"][0].get("apiKey").is_none());
         let change = json!({"version":"1","displayName":"Demo","url":"https://example.com","models":["m"],"defaultModel":"m","credentialSecretRef":{"name":"secret","key":"api-key"}});
         assert_eq!(
-            call(&app, "PATCH", "/api/projects/one/llms/demo", change)
+            call(&app, "PATCH", "/api/agencies/one/llms/demo", change)
                 .await
                 .status(),
             StatusCode::OK
@@ -495,7 +495,7 @@ mod tests {
             call(
                 &app,
                 "DELETE",
-                "/api/projects/one/llms/demo",
+                "/api/agencies/one/llms/demo",
                 json!({"version":"1"})
             )
             .await
@@ -506,7 +506,7 @@ mod tests {
             call(
                 &app,
                 "DELETE",
-                "/api/projects/one/llms/demo",
+                "/api/agencies/one/llms/demo",
                 json!({"version":"2"})
             )
             .await

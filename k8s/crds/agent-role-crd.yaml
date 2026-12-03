@@ -18,7 +18,7 @@ spec:
       schema:
         openAPIV3Schema:
           type: object
-          description: A project-scoped definition of an AI agent role.
+          description: An agency-scoped definition of an AI agent role.
           required:
             - spec
           properties:

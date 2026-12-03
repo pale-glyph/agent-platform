@@ -1,9 +1,9 @@
 apiVersion: paleglyph.com/v1alpha1
-kind: Project
+kind: Agency
 metadata:
-  name: example-project
+  name: example-agency
 spec:
-  name: Example Project
+  name: Example Agency
   agentNamespaces:
     - name: example-agents
       resourceLimits:

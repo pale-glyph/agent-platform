@@ -2,7 +2,7 @@ apiVersion: paleglyph.com/v1alpha1
 kind: AgentRole
 metadata:
   name: research-assistant
-  namespace: example-project
+  namespace: example-agency
 spec:
   role: Research assistant
   roleDescription: Researches a topic and summarizes findings for an operator.

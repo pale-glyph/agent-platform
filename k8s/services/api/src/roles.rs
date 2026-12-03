@@ -1,6 +1,6 @@
 use crate::{
+    agencies::{BoxError, KubernetesAgencies, dns_label, dns_subdomain, get_agency},
     auth::Identity,
-    projects::{BoxError, KubernetesProjects, dns_label, dns_subdomain, get_project},
 };
 use axum::{
     Extension, Json, Router,
@@ -82,22 +82,22 @@ fn role(value: Value) -> Result<Value, BoxError> {
         json!({"name":name,"version":version,"role":spec.role,"roleDescription":spec.role_description,"systemPrompt":spec.system_prompt}),
     )
 }
-// Each operation verifies the project's UID on its managed namespace before access.
+// Each operation verifies the agency's UID on its managed namespace before access.
 async fn scope(
     client: &reqwest::Client,
     base: &str,
     token: &str,
-    project: &str,
+    agency: &str,
 ) -> Result<StatusCode, BoxError> {
-    let Some(p) = get_project(client, base, token, project).await? else {
+    let Some(p) = get_agency(client, base, token, agency).await? else {
         return Ok(StatusCode::NOT_FOUND);
     };
     let uid = p
         .uid
         .filter(|s| !s.is_empty())
-        .ok_or("Missing project UID")?;
+        .ok_or("Missing agency UID")?;
     let response = client
-        .get(format!("{base}/api/v1/namespaces/{project}"))
+        .get(format!("{base}/api/v1/namespaces/{agency}"))
         .bearer_auth(token)
         .send()
         .await?;
@@ -106,7 +106,7 @@ async fn scope(
     }
     let ns: Value = response.error_for_status()?.json().await?;
     if ns
-        .pointer("/metadata/labels/paleglyph.com~1project-uid")
+        .pointer("/metadata/labels/paleglyph.com~1agency-uid")
         .and_then(Value::as_str)
         != Some(&uid)
         || !ns["metadata"]["deletionTimestamp"].is_null()
@@ -117,12 +117,12 @@ async fn scope(
 }
 async fn context(
     state: &RolesState,
-    project: &str,
+    agency: &str,
 ) -> Result<(reqwest::Client, String, String), Response> {
-    if !dns_label(project) {
+    if !dns_label(agency) {
         return Err(problem(
             StatusCode::BAD_REQUEST,
-            "Invalid project identifier",
+            "Invalid agency identifier",
         ));
     }
     #[cfg(test)]
@@ -134,18 +134,18 @@ async fn context(
     };
     let (client, base, token) = match configured {
         Some(c) => c,
-        None => KubernetesProjects::client()
+        None => KubernetesAgencies::client()
             .await
             .map_err(|_| problem(StatusCode::SERVICE_UNAVAILABLE, "Roles unavailable"))?,
     };
-    let status = scope(&client, &base, &token, project)
+    let status = scope(&client, &base, &token, agency)
         .await
         .map_err(|_| problem(StatusCode::SERVICE_UNAVAILABLE, "Roles unavailable"))?;
     if status != StatusCode::OK {
         return Err(problem(
             status,
             if status == StatusCode::NOT_FOUND {
-                "Project not found"
+                "Agency not found"
             } else {
                 "Roles unavailable"
             },
@@ -153,8 +153,8 @@ async fn context(
     }
     Ok((client, base, token))
 }
-fn collection(base: &str, project: &str) -> String {
-    format!("{base}/apis/paleglyph.com/v1alpha1/namespaces/{project}/agentroles")
+fn collection(base: &str, agency: &str) -> String {
+    format!("{base}/apis/paleglyph.com/v1alpha1/namespaces/{agency}/agentroles")
 }
 fn upstream(status: StatusCode) -> Response {
     match status {
@@ -169,8 +169,8 @@ fn upstream(status: StatusCode) -> Response {
         _ => problem(StatusCode::SERVICE_UNAVAILABLE, "Roles unavailable"),
     }
 }
-async fn list(State(state): State<RolesState>, Path(project): Path<String>) -> Response {
-    let (client, base, token) = match context(&state, &project).await {
+async fn list(State(state): State<RolesState>, Path(agency): Path<String>) -> Response {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
@@ -178,7 +178,7 @@ async fn list(State(state): State<RolesState>, Path(project): Path<String>) -> R
     let mut items = Vec::new();
     loop {
         let res = match client
-            .get(collection(&base, &project))
+            .get(collection(&base, &agency))
             .bearer_auth(&token)
             .query(&[("limit", "200"), ("continue", continuation.as_str())])
             .send()
@@ -218,19 +218,19 @@ async fn list(State(state): State<RolesState>, Path(project): Path<String>) -> R
 async fn create(
     State(state): State<RolesState>,
     Extension(_id): Extension<Identity>,
-    Path(project): Path<String>,
+    Path(agency): Path<String>,
     Json(input): Json<CreateRole>,
 ) -> Response {
     if !dns_subdomain(&input.name) || !valid(&input.spec) {
         return problem(StatusCode::BAD_REQUEST, "Invalid role");
     }
-    let (client, base, token) = match context(&state, &project).await {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
     let payload = json!({"apiVersion":"paleglyph.com/v1alpha1","kind":"AgentRole","metadata":{"name":input.name},"spec":input.spec});
     let response = match client
-        .post(collection(&base, &project))
+        .post(collection(&base, &agency))
         .bearer_auth(token)
         .json(&payload)
         .send()
@@ -255,18 +255,18 @@ async fn create(
 async fn update(
     State(state): State<RolesState>,
     Extension(_id): Extension<Identity>,
-    Path((project, name)): Path<(String, String)>,
+    Path((agency, name)): Path<(String, String)>,
     Json(input): Json<UpdateRole>,
 ) -> Response {
     if !dns_subdomain(&name) || input.version.is_empty() || !valid(&input.spec) {
         return problem(StatusCode::BAD_REQUEST, "Invalid role");
     }
-    let (client, base, token) = match context(&state, &project).await {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
     let response = match client
-        .patch(format!("{}/{name}", collection(&base, &project)))
+        .patch(format!("{}/{name}", collection(&base, &agency)))
         .bearer_auth(token)
         .header(header::CONTENT_TYPE, "application/merge-patch+json")
         .json(&json!({"metadata":{"resourceVersion":input.version},"spec":input.spec}))
@@ -292,17 +292,17 @@ async fn update(
 async fn remove(
     State(state): State<RolesState>,
     Extension(_id): Extension<Identity>,
-    Path((project, name)): Path<(String, String)>,
+    Path((agency, name)): Path<(String, String)>,
     Json(input): Json<DeleteRole>,
 ) -> Response {
     if !dns_subdomain(&name) || input.version.is_empty() {
         return problem(StatusCode::BAD_REQUEST, "Invalid role");
     }
-    let (client, base, token) = match context(&state, &project).await {
+    let (client, base, token) = match context(&state, &agency).await {
         Ok(c) => c,
         Err(e) => return e,
     };
-    let url = format!("{}/{name}", collection(&base, &project));
+    let url = format!("{}/{name}", collection(&base, &agency));
     let response = match client.delete(url).bearer_auth(token).json(&json!({"apiVersion":"v1","kind":"DeleteOptions","preconditions":{"resourceVersion":input.version}})).send().await { Ok(r) => r, Err(_) => return problem(StatusCode::SERVICE_UNAVAILABLE,"Roles unavailable") };
     if !response.status().is_success() {
         return upstream(response.status());
@@ -311,9 +311,9 @@ async fn remove(
 }
 pub fn routes(state: RolesState) -> Router {
     Router::new()
-        .route("/api/projects/{project}/roles", get(list).post(create))
+        .route("/api/agencies/{agency}/roles", get(list).post(create))
         .route(
-            "/api/projects/{project}/roles/{name}",
+            "/api/agencies/{agency}/roles/{name}",
             axum::routing::patch(update).delete(remove),
         )
         .with_state(state)
@@ -341,15 +341,15 @@ mod tests {
         let _: UpdateRole = serde_json::from_value(json!({"version":"1","role":"Researcher","roleDescription":"Research","systemPrompt":"Help"})).unwrap();
     }
     #[tokio::test]
-    async fn scope_checks_project_ownership() {
-        async fn project() -> Json<Value> {
+    async fn scope_checks_agency_ownership() {
+        async fn agency() -> Json<Value> {
             Json(json!({"metadata":{"name":"one","uid":"uid"},"spec":{"name":"One"}}))
         }
         async fn namespace() -> Json<Value> {
-            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":"other"}}}))
+            Json(json!({"metadata":{"labels":{"paleglyph.com/agency-uid":"other"}}}))
         }
         let server = Router::new()
-            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
+            .route("/apis/paleglyph.com/v1alpha1/agencies/{name}", get(agency))
             .route("/api/v1/namespaces/{name}", get(namespace));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -371,11 +371,11 @@ mod tests {
         use http_body_util::BodyExt;
         use std::sync::Mutex;
         type Calls = Arc<Mutex<Vec<(String, Value)>>>;
-        async fn project() -> Json<Value> {
+        async fn agency() -> Json<Value> {
             Json(json!({"metadata":{"name":"one","uid":"uid"},"spec":{"name":"One"}}))
         }
         async fn namespace() -> Json<Value> {
-            Json(json!({"metadata":{"labels":{"paleglyph.com/project-uid":"uid"}}}))
+            Json(json!({"metadata":{"labels":{"paleglyph.com/agency-uid":"uid"}}}))
         }
         async fn list() -> Json<Value> {
             Json(
@@ -410,14 +410,14 @@ mod tests {
         }
         let calls: Calls = Arc::new(Mutex::new(vec![]));
         let server = Router::new()
-            .route("/apis/paleglyph.com/v1alpha1/projects/{name}", get(project))
+            .route("/apis/paleglyph.com/v1alpha1/agencies/{name}", get(agency))
             .route("/api/v1/namespaces/{name}", get(namespace))
             .route(
-                "/apis/paleglyph.com/v1alpha1/namespaces/{project}/agentroles",
+                "/apis/paleglyph.com/v1alpha1/namespaces/{agency}/agentroles",
                 get(list).post(create),
             )
             .route(
-                "/apis/paleglyph.com/v1alpha1/namespaces/{project}/agentroles/{name}",
+                "/apis/paleglyph.com/v1alpha1/namespaces/{agency}/agentroles/{name}",
                 post(create).patch(patch).delete(delete),
             )
             .with_state(calls.clone());
@@ -443,7 +443,7 @@ mod tests {
                 .await
                 .unwrap()
         }
-        let path = "/api/projects/one/roles";
+        let path = "/api/agencies/one/roles";
         let created = call(
             &app,
             "POST",
@@ -460,7 +460,7 @@ mod tests {
         let updated = call(
             &app,
             "PATCH",
-            "/api/projects/one/roles/r",
+            "/api/agencies/one/roles/r",
             json!({"version":"5","role":"R2","roleDescription":"D","systemPrompt":"P"}),
         )
         .await;
@@ -468,7 +468,7 @@ mod tests {
         let stale = call(
             &app,
             "DELETE",
-            "/api/projects/one/roles/r",
+            "/api/agencies/one/roles/r",
             json!({"version":"5"}),
         )
         .await;
@@ -476,7 +476,7 @@ mod tests {
         let deleted = call(
             &app,
             "DELETE",
-            "/api/projects/one/roles/r",
+            "/api/agencies/one/roles/r",
             json!({"version":"6"}),
         )
         .await;
