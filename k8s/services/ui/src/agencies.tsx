@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router'
 import { Breadcrumbs } from './breadcrumbs'
 import { Roles } from './roles'
 import { Llms } from './llms'
+import { McpServers } from './mcp-servers'
 
 type Agency = { name: string; displayName: string; createdAt: string | null; agentNamespaces: { name: string }[] }
 type LoadState<T> = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; value: T }
@@ -73,6 +74,7 @@ export function AgencyDetails() {
       <div className="overview-grid">
         <Link className="overview-card" to={`/agencies/${encodeURIComponent(name)}/agent-namespaces`}><span className="overview-card-icon" aria-hidden="true">◈</span><strong>Agent namespaces</strong><span>View agents and services in this agency.</span><span className="overview-card-action">Open namespaces →</span></Link>
         <Link className="overview-card" to={`/agencies/${encodeURIComponent(name)}/roles`}><span className="overview-card-icon" aria-hidden="true">◎</span><strong>Agent roles</strong><span>Define responsibilities and system instructions.</span><span className="overview-card-action">Manage roles →</span></Link>
+        <Link className="overview-card" to={`/agencies/${encodeURIComponent(name)}/mcp-servers`}><span className="overview-card-icon" aria-hidden="true">⌘</span><strong>MCP servers</strong><span>Manage MCP endpoints and credentials.</span><span className="overview-card-action">Manage servers →</span></Link>
         <Link className="overview-card" to={`/agencies/${encodeURIComponent(name)}/llms`}><span className="overview-card-icon" aria-hidden="true">◇</span><strong>LLMs</strong><span>Manage endpoints, models, and credential references.</span><span className="overview-card-action">Manage LLMs →</span></Link>
       </div>
     </>}
@@ -80,10 +82,10 @@ export function AgencyDetails() {
 }
 
 
-export function AgencySection({ section }: { section: 'roles' | 'llms' | 'agent-namespaces' }) {
+export function AgencySection({ section }: { section: 'roles' | 'llms' | 'mcp-servers' | 'agent-namespaces' }) {
   const { name = '' } = useParams()
   const state = useApi<Agency>(`/api/agencies/${encodeURIComponent(name)}`)
-  const title = section === 'roles' ? 'Agent roles' : section === 'llms' ? 'LLMs' : 'Agent namespaces'
+  const title = section === 'roles' ? 'Agent roles' : section === 'llms' ? 'LLMs' : section === 'mcp-servers' ? 'MCP servers' : 'Agent namespaces'
   const base = `/agencies/${encodeURIComponent(name)}`
   return <section aria-label={title}>
     <Breadcrumbs items={[{ label: 'Agencies', to: '/agencies' }, { label: state.kind === 'ready' ? state.value.displayName : name, to: base }, { label: title }]} />
@@ -92,6 +94,7 @@ export function AgencySection({ section }: { section: 'roles' | 'llms' | 'agent-
     {state.kind === 'ready' && <>
       {section === 'roles' && <Roles key={name} agency={name} />}
       {section === 'llms' && <Llms key={name} agency={name} />}
+      {section === 'mcp-servers' && <McpServers key={name} agency={name} />}
       {section === 'agent-namespaces' && <><p className="section-eyebrow">Agency</p><h1 className="section-title">Agent namespaces</h1><p className="section-intro">View agents and services in this agency.</p>
         {state.value.agentNamespaces.length === 0 ? <p className="mt-8 text-[#c0cbd8]">No agent namespaces configured.</p> :
           <ul className="mt-8 space-y-3">{state.value.agentNamespaces.map(item => <li key={item.name}>

@@ -1,0 +1,11 @@
+apiVersion: paleglyph.com/v1alpha1
+kind: McpServer
+metadata:
+  name: example-mcp
+  namespace: example-agency
+spec:
+  displayName: Example MCP server
+  url: https://mcp.example.com/mcp
+  credentialSecretRef:
+    name: mcp-credentials
+    key: api-key

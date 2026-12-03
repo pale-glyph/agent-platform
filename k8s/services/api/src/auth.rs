@@ -282,6 +282,7 @@ mod tests {
             "/api/agencies/one",
             "/api/agencies/one/roles",
             "/api/agencies/one/llms",
+            "/api/agencies/one/mcp-servers",
         ] {
             assert_eq!(
                 router

@@ -1,6 +1,7 @@
 mod agencies;
 mod auth;
 mod llms;
+mod mcp_servers;
 mod roles;
 
 use auth::{ClerkAuth, Identity, require_clerk};
@@ -22,6 +23,7 @@ fn app(auth: ClerkAuth) -> Router {
         .merge(agencies::routes(agencies::AgenciesState::from_env()))
         .merge(roles::routes(roles::RolesState::from_env()))
         .merge(llms::routes(llms::LlmsState::from_env()))
+        .merge(mcp_servers::routes(mcp_servers::McpServersState::from_env()))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(auth, require_clerk))
 }

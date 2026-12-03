@@ -56,8 +56,8 @@ else
   docker save "$controller_image" "$api_image" "$ui_image" | sudo k3s ctr images import -
 fi
 
-kubectl apply -f k8s/crds/agency-crd.yaml -f k8s/crds/agent-role-crd.yaml -f k8s/crds/llm-crd.yaml
-kubectl wait --for=condition=Established --timeout=60s crd/agencies.paleglyph.com crd/agentroles.paleglyph.com crd/llms.paleglyph.com
+kubectl apply -f k8s/crds/agency-crd.yaml -f k8s/crds/agent-role-crd.yaml -f k8s/crds/llm-crd.yaml -f k8s/crds/mcp-server-crd.yaml
+kubectl wait --for=condition=Established --timeout=60s crd/agencies.paleglyph.com crd/agentroles.paleglyph.com crd/llms.paleglyph.com crd/mcpservers.paleglyph.com
 sed "s|image: agent-platform-agency-controller:latest|image: $controller_image|" \
   k8s/controllers/agency-controller/deployment.yaml | kubectl apply -f -
 kubectl rollout status deployment/agency-controller -n agent-platform-system --timeout=120s

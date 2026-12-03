@@ -13,7 +13,7 @@ rules:
     resources: [agencies]
     verbs: [get, list]
   - apiGroups: [paleglyph.com]
-    resources: [agentroles, llms]
+    resources: [agentroles, llms, mcpservers]
     verbs: [get, list, create, patch, delete]
   - apiGroups: [""]
     resources: [namespaces]

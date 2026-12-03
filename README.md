@@ -224,7 +224,7 @@ The namespace-scoped `AgentRole` CRD is defined alongside the agency controller
 in `k8s/crds/agent-role-crd.yaml`. Install it with
 `kubectl apply -f k8s/crds/agent-role-crd.yaml` and wait for it with
 `kubectl wait --for=condition=Established --timeout=60s crd/agentroles.paleglyph.com`.
-`run.sh` installs the Agency, AgentRole, and Llm CRDs.
+`run.sh` installs the Agency, AgentRole, Llm, and McpServer CRDs.
 
 An AgentRole describes an AI agent's role through required nonblank `spec.role`,
 `spec.roleDescription`, and `spec.systemPrompt` fields. Create it in the
@@ -237,7 +237,7 @@ resources; the CRD itself can also be created in other namespaces. Deleting a
 agency also deletes the roles in its agency namespace.
 
 The agency workspace has sidebar navigation for its overview, agent namespaces,
-agent roles, and LLMs. The agent roles page can list, create, edit, and delete
+agent roles, LLMs, and MCP servers. The agent roles page can list, create, edit, and delete
 roles through the API.
 The API exposes `GET` and `POST /api/agencies/{agency}/roles` and
 `PATCH` and `DELETE /api/agencies/{agency}/roles/{name}`.
@@ -288,6 +288,26 @@ or fragments. Creating an LLM does not contact its provider, create an agent
 version, or configure outbound network permissions; actual LLM execution and
 credential consumption are not implemented by this resource.
 
+## Kubernetes MCP server resource
+
+An agency-scoped `McpServer` describes a name, an HTTPS endpoint, and an API key.
+The agency's MCP servers page and `/api/agencies/{agency}/mcp-servers` support
+listing, creation, updates, and deletion. The controller resources are defined
+in `k8s/crds/mcp-server-crd.yaml`; a sample is in
+`k8s/crds/examples/mcp-server-example.yaml`. The endpoint URL cannot contain user
+information, query parameters, or fragments. Saving a server does not connect to
+it, discover tools, or create an agent grant. MCP access remains deny-by-default:
+a pinned agent version must have an explicit tool-level grant to a server in its
+agency, subject to the platform server exception described in AGENTS.md.
+
+API keys are write-only. As with LLM keys, the API creates immutable Secrets in
+the agency namespace, retains existing keys on ordinary edits, and does not
+return keys or Secret references. Rotations create new Secrets, and old or
+unreferenced Secrets are retained for operator review; deleting a server does
+not delete its Secrets. The encryption-at-rest, transport-security, and request
+logging considerations above also apply to MCP keys. The current Kubernetes UI
+and API do not yet execute MCP calls or apply agent tool grants.
+
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
@@ -312,7 +332,7 @@ conditions to report healthy, unhealthy, or unknown; missing readiness informati
 is unknown. Missing backing resources return unavailable lists rather than empty
 ones. The API checks ownership before reading each backing namespace and uses a
 dedicated service account with read-only Agency, namespace, and pod permissions,
-AgentRole and Llm write permissions, and permission to create Secrets.
+AgentRole, Llm, and McpServer write permissions, and permission to create Secrets.
 The UI uses Clerk sign-in and sign-up and calls the API with the signed-in user's
 session token. The Kubernetes application is separate from the existing .NET API and Next.js administration
 application.

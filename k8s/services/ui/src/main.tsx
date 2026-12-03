@@ -63,6 +63,7 @@ function App() {
           <Route path="/agencies/:name" element={<AgencyDetails />} />
           <Route path="/agencies/:name/roles" element={<AgencySection section="roles" />} />
           <Route path="/agencies/:name/llms" element={<AgencySection section="llms" />} />
+          <Route path="/agencies/:name/mcp-servers" element={<AgencySection section="mcp-servers" />} />
           <Route path="/agencies/:name/agent-namespaces" element={<AgencySection section="agent-namespaces" />} />
           <Route path="/agencies/:name/agent-namespaces/:agentNamespace" element={<AgentNamespaceDetails />} />
           <Route path="*" element={<NotFound />} />

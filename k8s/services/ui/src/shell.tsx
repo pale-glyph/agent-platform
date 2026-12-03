@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, useLocation, useMatch } from 'react-router'
 
-type IconName = 'overview' | 'agencies' | 'roles' | 'models' | 'agents' | 'back' | 'menu' | 'close'
+type IconName = 'overview' | 'agencies' | 'roles' | 'models' | 'servers' | 'agents' | 'back' | 'menu' | 'close'
 function Icon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
     overview: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
     agencies: <><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></>,
     roles: <><circle cx="12" cy="8" r="3.25" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
     models: <><path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" /></>,
+    servers: <><rect x="4" y="4" width="16" height="6" rx="2" /><rect x="4" y="14" width="16" height="6" rx="2" /><path d="M8 7h.01M8 17h.01" /></>,
     agents: <><rect x="4" y="6" width="16" height="13" rx="3" /><path d="M12 3v3M8 12h.01M16 12h.01M9 16h6" /></>,
     back: <path d="m14 6-6 6 6 6M8 12h12" />,
     menu: <path d="M4 6h16M4 12h16M4 18h16" />,
@@ -52,6 +53,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <SidebarLink to={`${base}/agent-namespaces`} icon="agents">Agent namespaces</SidebarLink>
           <SidebarLink to={`${base}/roles`} icon="roles">Agent roles</SidebarLink>
           <SidebarLink to={`${base}/llms`} icon="models">LLMs</SidebarLink>
+          <SidebarLink to={`${base}/mcp-servers`} icon="servers">MCP servers</SidebarLink>
         </div>}
       </nav></Show>
       <div className="sidebar-footer"><span className="status-dot" /> <span>Agent Platform</span></div>
