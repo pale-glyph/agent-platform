@@ -223,7 +223,7 @@ The namespace-scoped `AgentRole` CRD is defined alongside the project controller
 in `k8s/crds/agent-role-crd.yaml`. Install it with
 `kubectl apply -f k8s/crds/agent-role-crd.yaml` and wait for it with
 `kubectl wait --for=condition=Established --timeout=60s crd/agentroles.paleglyph.com`.
-`run.sh` installs both the Project and AgentRole CRDs.
+`run.sh` installs the Project, AgentRole, and Llm CRDs.
 
 An AgentRole describes an AI agent's role through required nonblank `spec.role`,
 `spec.roleDescription`, and `spec.systemPrompt` fields. Create it in the
@@ -251,6 +251,27 @@ agents, apply roles to them, or synchronize roles with PostgreSQL. It does not
 change the requirement that an agent thread is pinned to an immutable agent
 version. Do not include credentials or provider keys in role definitions.
 
+## Kubernetes LLM resource
+
+An `Llm` in a project's namespace defines a display name, an HTTPS endpoint,
+a nonempty set of model names, a default model from that set, and a reference
+to a credential Secret and key in the same project namespace. Install
+`k8s/crds/llm-crd.yaml` or use `run.sh`; the example is in
+`k8s/crds/examples/llm-example.yaml`. The project page supports listing, creating,
+editing, and deleting LLMs through `/api/projects/{project}/llms`. All signed-in
+users can manage LLMs under the current administrator model. Updates and deletes
+reject stale versions; deletion does not delete the referenced Secret.
+
+Credentials must already be provisioned in the project namespace using your
+cluster's secret-management process. Only the Secret name and key are saved in
+the LLM resource; the UI and API never accept or retrieve credential values and
+do not verify that the reference exists. Restrict Kubernetes Secret access and
+configure encryption at rest as appropriate for the cluster. Do not put secrets
+in endpoint URLs. URLs must use HTTPS and cannot contain user information,
+query parameters, or fragments. Creating an LLM does not contact its provider,
+create an agent version, or configure outbound network permissions; actual LLM
+execution and credential consumption are not implemented by this resource.
+
 ## Kubernetes API and UI
 
 The Kubernetes application includes an initial Rust asynchronous REST API in
@@ -274,7 +295,7 @@ available as agent namespaces, agents, and services. The API uses readiness
 conditions to report healthy, unhealthy, or unknown; missing readiness information
 is unknown. Missing backing resources return unavailable lists rather than empty
 ones. The API checks ownership before reading each backing namespace and uses a
-dedicated service account with read-only Project, namespace, and pod permissions and AgentRole write permissions.
+dedicated service account with read-only Project, namespace, and pod permissions and AgentRole and Llm write permissions.
 The UI uses Clerk sign-in and sign-up and calls the API with the signed-in user's
 session token. The Kubernetes application is separate from the existing .NET API and Next.js administration
 application.

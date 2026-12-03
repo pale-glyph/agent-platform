@@ -1,4 +1,5 @@
 mod auth;
+mod llms;
 mod projects;
 mod roles;
 
@@ -20,6 +21,7 @@ fn app(auth: ClerkAuth) -> Router {
         .route("/api/me", get(me))
         .merge(projects::routes(projects::ProjectsState::from_env()))
         .merge(roles::routes(roles::RolesState::from_env()))
+        .merge(llms::routes(llms::LlmsState::from_env()))
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(auth, require_clerk))
 }
